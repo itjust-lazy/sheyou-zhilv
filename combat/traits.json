@@ -1,0 +1,44 @@
+{
+  "common": {
+    "key":"I", "rage_limit":100, "rage_on_hit":10, "rage_on_hurt":10, "rage_on_block":15,
+    "guard_cost":4, "kick_cost":3, "pulse_hz":1.65
+  },
+  "standard": {
+    "health":100, "stamina":100, "speed":1, "tempo":1, "block_cost":1, "hurt_stamina":1,
+    "punch_power":1, "punch_push":1, "punch_reach":1, "kick_power":1, "kick_reach":1,
+    "kick_cost":1, "kick_recovery":1, "skill":{}
+  },
+  "waic":{
+    "health":150, "stamina":50, "speed":0.75, "tempo":0.8, "block_cost":0.8, "hurt_stamina":0.25,
+    "skill":{"kind":"snack","name":"沙县小吃","windup":1.2,"heal":30,"restore":20,"ai_min":36,"ai_need":0.65}
+  },
+  "su":{
+    "health":90, "stamina":120, "speed":1.2, "tempo":1.2, "block_cost":1.1,
+    "skill":{"kind":"smash","name":"后场扣杀","windup":0.23,"dash":0.17,"distance":40,
+      "active":0.13,"recovery":0.4,"damage":1.8,"reach":31,"angle":52,"push":115,
+      "stun":0.34,"hitstop":0.105,"ai_min":22,"ai_max":65}
+  },
+  "boss":{
+    "health":100,"stamina":110,"speed":1.1,"tempo":1.05,"punch_reach":1.15,"kick_reach":1.15,
+    "skill":{"kind":"counter","name":"刺桐风影","evade":0.30,"retreat":22,"dash":0.105,"distance":26,
+      "active":0.10,"recovery":0.31,"miss_recovery":0.24,"damage":2,"reach":42,"push":72,
+      "stun":0.23,"hitstop":0.09,"ai_lead":0.14}
+  },
+  "huoshan":{
+    "health":120,"stamina":100,"punch_power":1.2,"punch_push":1.15,"punch_reach":0.9,
+    "block_cost":0.9,"hurt_stamina":0.8,
+    "skill":{"kind":"train","name":"南平加练","windup":1,"duration":8,"punch_power":1.3,"punch_push":1.25,
+      "received_push":0.70,"ai_min":39,"ai_safe_gap":0.42}
+  },
+  "lazy":{
+    "health":105,"stamina":110,"speed":1.05,"kick_power":1.25,"kick_reach":1.2,"kick_cost":1.1,"kick_recovery":1.1,
+    "skill":{"kind":"gold","name":"黄金左脚","windup":0.45,"active":0.14,"recovery":0.65,
+      "damage":2,"reach_scale":1.5,"angle":55,"push_scale":1.8,"stun":0.40,"hitstop":0.14,"ai_min":0}
+  },
+  "pc":{
+    "health":105,"stamina":110,"speed":1.1,"tempo":1.05,"punch_power":1.1,"kick_power":1.1,
+    "skill":{"kind":"dunk","name":"李家妈篮球","windup":0.4,"dash":0.34,"distance_scale":1.2,
+      "active":0.12,"recovery":0.6,"damage":1.8,"reach_scale":1.3,"push":162,"stun":0.37,
+      "hitstop":0.115,"jump_height":19,"shake":2.5,"shake_time":0.18,"ai_min":10,"ai_max":69}
+  }
+}

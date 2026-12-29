@@ -1,0 +1,47 @@
+[gd_resource type="Resource" load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://combat/rules.gd" id="1"]
+[ext_resource type="Script" path="res://combat/strike.gd" id="2"]
+[ext_resource type="Texture2D" path="res://art/hero_combat.png" id="3"]
+[ext_resource type="Texture2D" path="res://art/huoshan_combat.png" id="4"]
+
+[sub_resource type="Resource" id="Punch"]
+script = ExtResource("2")
+damage = 14
+reach = 24.0
+half_width = 17.0
+push = 55.0
+windup = 0.09
+active = 0.075
+recovery = 0.14
+cooldown = 0.045
+hitstop = 0.055
+stun = 0.18
+step_speed = 35.0
+
+[sub_resource type="Resource" id="Kick"]
+script = ExtResource("2")
+damage = 23
+reach = 32.0
+half_width = 23.0
+push = 133.0
+windup = 0.185
+active = 0.10
+recovery = 0.235
+cooldown = 0.08
+hitstop = 0.085
+stun = 0.265
+step_speed = 26.0
+
+[resource]
+script = ExtResource("1")
+punch = SubResource("Punch")
+kick = SubResource("Kick")
+hero_stamina = 100
+hero_sheet = ExtResource("3")
+rejoin_health = 50.0
+rival_stamina = 100
+rival_sheet = ExtResource("4")
+rival_speed = 63.0
+rival_windup_bonus = 0.135
+rival_power = 0.78

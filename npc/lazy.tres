@@ -1,0 +1,17 @@
+[gd_resource type="Resource" load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://npc/profile.gd" id="1"]
+[ext_resource type="Texture2D" path="res://art/lazy_desk.png" id="2"]
+[ext_resource type="Texture2D" path="res://art/lazy_portrait.png" id="3"]
+[ext_resource type="Texture2D" path="res://art/hero_combat.png" id="4"]
+[ext_resource type="Texture2D" path="res://art/hero.png" id="5"]
+
+[resource]
+script = ExtResource("1")
+character_id = &"lazy"
+display_name = "Lazy"
+portrait = ExtResource("3")
+appearance = ExtResource("2")
+combat_sheet = ExtResource("4")
+walk_sheet = ExtResource("5")
+seat_id = "R2"
