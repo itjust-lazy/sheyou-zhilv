@@ -4,7 +4,7 @@ const Strike := preload("res://combat/strike.gd")
 const Rules := preload("res://combat/rules.gd")
 const Vitals := preload("res://combat/vitals.gd")
 const DIR := [Vector2.DOWN, Vector2.UP, Vector2.RIGHT, Vector2.LEFT]
-enum State { FREE, GUARD, WINDUP, ACTIVE, RECOVERY, HIT, BLOCKED, DOWN, RISE, CAST, DASH, SPECIAL, ENDLAG, EVADE }
+enum State { FREE, GUARD, WINDUP, ACTIVE, RECOVERY, HIT, BLOCKED, DOWN, RISE, CAST, DASH, SPECIAL, ENDLAG }
 var body: CharacterBody2D
 var sprite := Sprite2D.new()
 var state := State.FREE
@@ -31,6 +31,7 @@ var strike: Strike
 var connected := false
 var walking := false
 var power := 1.0
+var sock_stun_lock:=0.0
 var style:Dictionary
 const Technique:=preload("res://combat/technique.gd")
 var tech:Technique
@@ -60,16 +61,22 @@ func reach(move:Strike) -> float:
 	return move.reach
 
 func base_damage(move:Strike) -> float:
-	if move==rules.punch:return move.damage*style.punch_power*(tech.cfg.punch_power if tech and tech.buff>0 else 1.0)
+	if move==rules.punch:return move.damage*style.punch_power*(tech.cfg.punch_power if tech and tech.kind=="train" and tech.buff>0 else 1.0)
 	if move==rules.kick:return move.damage*style.kick_power
 	return tech.strike_damage
 
 func push() -> float:
 	if strike!=rules.punch:return strike.push
-	return strike.push*style.punch_push*(tech.cfg.punch_push if tech.buff>0 else 1.0)
+	return strike.push*style.punch_push*(tech.cfg.punch_push if tech.kind=="train" and tech.buff>0 else 1.0)
+
+func sweeping() -> bool:
+	return tech.dancing() and strike==tech.hit
+
+func tempo() -> float:
+	return style.tempo*(tech.cfg.tempo if sweeping() else 1.0)
 
 func special() -> bool:
-	return state in [State.CAST,State.DASH,State.SPECIAL,State.ENDLAG,State.EVADE]
+	return state in [State.CAST,State.DASH,State.SPECIAL,State.ENDLAG]
 
 func face(direction: Vector2):
 	if absf(direction.x) > absf(direction.y):
@@ -79,6 +86,7 @@ func face(direction: Vector2):
 
 func enter(next: State, seconds := 0.0):
 	state = next
+	if tech.kind=="socks":vitals.drawing_socks=next==State.CAST
 	duration = seconds
 	remaining = seconds
 
@@ -88,33 +96,42 @@ func ready_to_move() -> bool:
 func attack(move: Strike) -> bool:
 	if not vitals.can_act() or state != State.FREE or cooldown > 0:
 		return false
-	if move==rules.kick:
+	if move==rules.punch and tech.dancing():
+		var price:=tech.cost()
+		if stamina<=price:return false
+		vitals.damage(0,price)
+		tech.hand=1 if tech.hand<=0 else -1
+		tech.victims.clear()
+		tech.heading=DIR[facing]
+		move=tech.hit
+	elif move==rules.kick:
 		var fee:float=vitals.common.kick_cost*style.kick_cost
 		if stamina<=fee:return false
 		vitals.damage(0,fee)
 	strike = move
 	connected = false
-	enter(State.WINDUP,(move.windup + (rules.rival_windup_bonus if rival else 0.0))/style.tempo)
+	enter(State.WINDUP,(move.windup + (rules.rival_windup_bonus if rival else 0.0))/tempo())
 	return true
 
 func tick(dt: float):
 	clock += dt
-	tech.buff=maxf(0,tech.buff-dt)
+	tech.tick_buff(self,dt)
+	sock_stun_lock=maxf(0,sock_stun_lock-dt)
 	tech.flash=maxf(0,tech.flash-dt)
 	cooldown = maxf(0, cooldown-dt)
 	if remaining<=0:
 		return
 	remaining -= dt
-	if remaining>0:
+	if remaining>0 and not (state==State.CAST and tech.kind=="socks" and remaining<0.000001):
 		return
 	if special():
 		tech.advance(self)
 		return
 	match state:
-		State.WINDUP: enter(State.ACTIVE, strike.active/style.tempo)
-		State.ACTIVE: enter(State.RECOVERY,strike.recovery*(style.kick_recovery if strike==rules.kick else 1.0)/style.tempo)
+		State.WINDUP: enter(State.ACTIVE, strike.active/tempo())
+		State.ACTIVE: enter(State.RECOVERY,strike.recovery*(style.kick_recovery if strike==rules.kick else 1.0)/tempo())
 		State.RECOVERY:
-			cooldown = strike.cooldown/style.tempo
+			cooldown = strike.cooldown/tempo()
 			enter(State.FREE)
 		State.HIT, State.BLOCKED, State.RISE: enter(State.FREE)
 
@@ -124,6 +141,7 @@ func move_body(axis: Vector2, speed: float, dt: float):
 	var motion := Vector2.ZERO
 	if ready_to_move():
 		motion = axis * speed * (0.36 if state == State.GUARD else 1.0) * (float(style.speed) if vitals.can_act() else 1.0)
+		if tech.dancing():motion*=float(tech.cfg.speed)
 	elif special():motion=tech.velocity(self,dt)
 	elif state == State.ACTIVE and not connected:
 		motion = DIR[facing] * strike.step_speed
@@ -146,36 +164,32 @@ func step_home(dt:float) -> bool:
 func covers(diff:Vector2) -> bool:
 	if diff.length()>reach(strike):return false
 	if strike==tech.hit:
-		if tech.kind in ["dunk","counter"]:return true
+		if tech.kind=="dunk":return true
 		return tech.heading.dot(diff.normalized())>=cos(deg_to_rad(tech.cfg.angle))
 	var forward:Vector2=DIR[facing]
 	return diff.dot(forward)>0 and absf(diff.cross(forward))<=strike.half_width
 
-func clear_path(other,offset:=Vector2.ZERO,check_people:=false) -> bool:
+func clear_path(other) -> bool:
 	var feet:=body.global_position-Vector2(0,3)
-	var end:Vector2=other.body.global_position-Vector2(0,3)+offset
-	var ray:=PhysicsRayQueryParameters2D.create(feet,end,3 if check_people else 1,[body.get_rid(),other.body.get_rid()])
+	var end:Vector2=other.body.global_position-Vector2(0,3)
+	var ray:=PhysicsRayQueryParameters2D.create(feet,end,1)
 	return body.get_world_2d().direct_space_state.intersect_ray(ray).is_empty()
 
 func in_range(other) -> bool:
 	if not vitals.can_act() or not other.vitals.can_act() or not vitals.hostile(other.vitals):return false
 	var id=other.vitals.character_id
-	if state==State.SPECIAL:
+	if state==State.SPECIAL or (state==State.ACTIVE and sweeping()):
 		if tech.victims.has(id):return false
-		if tech.kind=="counter" and id!=tech.counter_id:return false
 		if tech.kind=="smash" and connected:return false
 	elif state!=State.ACTIVE or connected:return false
-	var diff:Vector2=other.body.position-body.position
-	if other.state==State.EVADE and covers(other.tech.evade_from-body.position):
-		return clear_path(other,other.tech.evade_from-other.body.position)
-	return covers(diff) and clear_path(other,Vector2.ZERO,state==State.SPECIAL and tech.kind=="counter")
+	return covers(other.body.position-body.position) and clear_path(other)
 
 func take_hit(source, simultaneous:=false) -> bool:
 	if not vitals.can_act() or (not simultaneous and not source.vitals.can_act()) or not vitals.hostile(source.vitals):
 		return false
 	var incoming: Vector2 = source.body.position-body.position
 	var guarded := state in [State.GUARD, State.BLOCKED] and incoming.dot(DIR[facing])>0
-	knock = -incoming.normalized() * source.push()*(tech.cfg.received_push if tech.buff>0 else 1.0)
+	knock = -incoming.normalized() * source.push()*(tech.cfg.received_push if tech.kind=="train" and tech.buff>0 else 1.0)
 	if guarded:
 		vitals.gain(vitals.common.rage_on_block)
 		vitals.damage(0,vitals.common.guard_cost*style.block_cost)
@@ -186,12 +200,22 @@ func take_hit(source, simultaneous:=false) -> bool:
 		vitals.gain(vitals.common.rage_on_hurt)
 		source.vitals.gain(vitals.common.rage_on_hit)
 		vitals.damage(loss,loss*style.hurt_stamina)
-		enter(State.HIT,source.strike.stun)
+		if source.sweeping():
+			if sock_stun_lock<=0:
+				sock_stun_lock=source.tech.cfg.stun_interval
+				enter(State.HIT,source.strike.stun)
+		else:
+			enter(State.HIT,source.strike.stun)
 	return guarded
 
 func pose() -> int:
 	var t := 1.0-remaining/duration if duration>0 else 0.0
 	if special():return tech.pose(self,t)
+	if sweeping():
+		match state:
+			State.WINDUP:return 4 if t<0.5 else 5
+			State.ACTIVE:return 14 if tech.hand==1 else 15
+			State.RECOVERY:return 8 if t<0.5 else 1
 	var base := 9 if strike == rules.kick else 4
 	match state:
 		State.WINDUP: return base + int(t>0.48)

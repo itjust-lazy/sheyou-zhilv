@@ -20,9 +20,9 @@
   },
   "boss":{
     "health":100,"stamina":110,"speed":1.1,"tempo":1.05,"punch_reach":1.15,"kick_reach":1.15,
-    "skill":{"kind":"counter","name":"刺桐风影","evade":0.30,"retreat":22,"dash":0.105,"distance":26,
-      "active":0.10,"recovery":0.31,"miss_recovery":0.24,"damage":2,"reach":42,"push":72,
-      "stun":0.23,"hitstop":0.09,"ai_lead":0.14}
+    "skill":{"kind":"socks","name":"油条乱舞","windup":0.5,"duration":5.0,
+      "tempo":1.5,"damage":1.2,"reach_scale":1.35,"speed":1.1,"base_cost":2.0,"cost_scale":0.75,
+      "angle":65,"stun":0.09,"stun_interval":0.35,"ai_min":0,"ai_max":55}
   },
   "huoshan":{
     "health":120,"stamina":100,"punch_power":1.2,"punch_push":1.15,"punch_reach":0.9,

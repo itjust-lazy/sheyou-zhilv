@@ -25,8 +25,9 @@ static func arrange(views: Array):
 		taken.append(Rect2(feet-Vector2(10,29),Vector2(20,30)))
 	for view in views:
 		var head: Vector2 = view.stats.feet().round()-Vector2(0,30)
-		var home := head-Vector2(21,23)
-		var rect := Rect2(home,SIZE)
+		var size:=Vector2(80,37) if view.stats.dance_left>0 else SIZE
+		var home:=head-Vector2(size.x*0.5,size.y+(7 if view.stats.dance_left>0 else 2))
+		var rect:=Rect2(home,size)
 		var best := INF
 		# Prefer shifting left or right by just the overlap rather than stacking.
 		for y in [0,-12,-24,-36,-48,60]:
@@ -35,7 +36,7 @@ static func arrange(views: Array):
 				if score>=best:
 					break
 				for side in [-1,1]:
-					var candidate := Rect2(home+Vector2(side*dx,y),SIZE)
+					var candidate:=Rect2(home+Vector2(side*dx,y),size)
 					if candidate.position.y<1 or candidate.end.y>382 or candidate.position.x<2 or candidate.end.x>299:
 						continue
 					var clear := true
@@ -50,7 +51,7 @@ static func arrange(views: Array):
 		taken.append(rect)
 		view.position = rect.position
 		var pointer: Vector2 = head-rect.position
-		view.leader.points = PackedVector2Array([Vector2(clampf(pointer.x,3,39),20 if pointer.y>0 else 0),pointer])
+		view.leader.points = PackedVector2Array([Vector2(clampf(pointer.x,3,size.x-3),size.y-1 if pointer.y>0 else 0),pointer])
 
 func gauge(y: int, value: float, limit: float, color: Color):
 	bar(3,y,36,3,Color("584657"))
@@ -64,6 +65,11 @@ func _draw():
 		return
 	var tint: Color = PALETTE[stats.display_team]
 	leader.default_color = tint.darkened(0.25)
+	if stats.dance_left>0:
+		panel(0,0,80,16,Color("283958"),Color("94e7f4"))
+		text_at(4,12,stats.style.skill.name,PAPER,10)
+		text_at(48,12,"%.1f秒"%(ceili(stats.dance_left*10)*0.1),GOLD,10)
+		draw_set_transform(Vector2(19,16))
 	bar(1,0,40,21,INK)
 	bar(0,1,42,19,INK)
 	bar(1,1,2,10,tint)

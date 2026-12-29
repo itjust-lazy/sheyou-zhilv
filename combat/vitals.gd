@@ -5,9 +5,15 @@ const TRAITS:=preload("res://combat/traits.json")
 const GLOW:=preload("res://combat/rage.gdshader")
 var common:Dictionary=TRAITS.data.common
 var style:Dictionary
+var drawing_socks:=false
+var dance_left:=0.0:
+	set(value):
+		var redraw:=ceili(value*10)!=ceili(dance_left*10)
+		dance_left=value
+		if redraw:changed.emit()
 var rage:=0.0:
 	set(value):
-		rage=clampf(value,0,common.rage_limit)
+		rage=0.0 if dance_left>0 or drawing_socks else clampf(value,0,common.rage_limit)
 		if _occupant:
 			if _occupant is Sprite2D:glow(_occupant)
 			else:
@@ -31,7 +37,7 @@ func glow(view:Sprite2D):
 	view.material=mat
 
 func gain(amount:float):
-	if can_act():rage+=amount
+	if can_act() and dance_left<=0 and not drawing_socks:rage+=amount
 
 const FULL_RECOVERY_SECONDS := 30.0
 enum Team { NEUTRAL, LEFT, RIGHT }

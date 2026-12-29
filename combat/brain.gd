@@ -34,17 +34,20 @@ func decide(bot: Fighter, hero: Fighter, dt: float) -> Vector2:
 		return -diff.normalized()*0.82
 	if distance<14 and wait>0:
 		return -diff.normalized()*0.68
-	if distance>bot.reach(rules.kick)-4 or not routes.clear(bot.body.position,hero.body.position):
+	var swing:bool=bot.tech.dancing() and bot.stamina>bot.tech.cost()
+	var attack_reach:=bot.tech.hit.reach if swing else bot.reach(rules.kick)
+	if distance>attack_reach-4 or not routes.clear(bot.body.position,hero.body.position):
 		return routes.heading(bot.body.position, hero.body.position,dt)
 	if wait<=0 and bot.cooldown<=0:
 		actions += 1
 		wait = rng.randf_range(rules.decision_min,rules.decision_max)
+		if swing:wait/=bot.tech.cfg.tempo
 		if actions%4==3 or (actions>1 and hero.state==Fighter.State.WINDUP and rng.randf()<0.45):
 			guard = rng.randf_range(0.33,0.54)
 			wait += guard
 			bot.enter(Fighter.State.GUARD)
 		else:
-			var kick:bool = (distance>bot.reach(rules.punch)-3 or rng.randf()<0.35) and bot.stamina>bot.vitals.common.kick_cost*bot.style.kick_cost
+			var kick:bool = not swing and (distance>bot.reach(rules.punch)-3 or rng.randf()<0.35) and bot.stamina>bot.vitals.common.kick_cost*bot.style.kick_cost
 			bot.attack(rules.kick if kick else rules.punch)
 			if actions%2==0:
 				retreat = rng.randf_range(0.18,0.31)

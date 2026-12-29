@@ -17,10 +17,10 @@ var lift:=0.0
 var reach:=0.0
 var flash:=0.0
 var buff:=0.0
-var swing:=0.0
+var hand:=0
+var sweeping:=false
 var face:=0
 var frame_id:=0
-var ghost_texture:Texture2D
 var cfg:Dictionary
 var active:=false
 
@@ -39,7 +39,8 @@ func animate(f):
 	face=f.facing
 	dir=f.DIR[face]
 	frame_id=f.sprite.frame%24
-	ghost_texture=f.sprite.texture
+	hand=f.tech.hand
+	sweeping=f.sweeping()
 	reach=f.tech.hit.reach
 	flash=f.tech.flash
 	buff=f.tech.buff
@@ -183,19 +184,64 @@ func racket():
 		arc(Vector2(0,-16),28,angle-1.4,angle,MILK,1)
 		glint(head+axis*4,MILK)
 
-func petals():
-	if stage=="EVADE":
-		for i in [1,2]:
-			var p:Vector2=dir*float(cfg.retreat)*t*(i*0.39)
-			draw_texture_rect_region(ghost_texture,Rect2(p-Vector2(32,44),Vector2(64,64)),Rect2(64*frame_id,face*64,64,64),Color(1,0.12,0.15,0.56/i))
-	for i in 12:
-		var a:=i*2.4+clock*4
-		var p:=Vector2(0,-13)+Vector2.from_angle(a)*(11+i*0.95)+dir*6
-		bar(p,p+Vector2.from_angle(a+1.5)*3,2,RED)
-		box(p,1,2,Color("ffd1bf"))
-	if stage=="SPECIAL":
-		arc(Vector2(0,-13),21,dir.angle()-1.3,dir.angle()+1.3,RED,3)
-		glint(dir*23-Vector2(0,13),MILK)
+# The cuff sits in the fist. The contrasting heel and folded toe turn with the swing.
+func sock(grip:Vector2,axis:Vector2,side:int,scale_factor:float):
+	var across:=-axis.orthogonal()*side
+	var heel:=grip+axis*scale_factor*13
+	var toe:=heel+across*8+axis
+	var cuff:=grip+axis*2
+	var outline:=Color("364366")
+	var fold:=Color("a8bfd9")
+	var toe_color:=Color("96badd")
+	bar(grip,heel,7,outline)
+	bar(heel,toe,7,outline)
+	bar(grip,heel,5,fold)
+	bar(grip-across,heel-across,3,Color.WHITE)
+	bar(heel,toe,5,Color.WHITE)
+	spot(heel-across,2,Color("93b4dc"))
+	bar(heel+axis+across,heel+axis+across*5,2,Color.WHITE)
+	spot(toe,2,toe_color)
+	box(toe+axis,2,1,MILK)
+	bar(cuff-across*3,cuff+across*3,3,outline)
+	bar(cuff-across*3,cuff+across*3,1,ICE)
+	bar(cuff+axis*2-across*2,cuff+axis*2+across*2,1,Color("5679a5"))
+	spot(grip-axis,2,INK)
+	spot(grip-axis,1,SKIN)
+
+func dual_socks():
+	var slash:=sweeping and stage in ["WINDUP","ACTIVE","RECOVERY"]
+	var pivot:=Vector2(0,-13)
+	for i in 2:
+		var s:=1 if i==0 else -1
+		if slash:s=hand if i==1 else -hand
+		var dist:=1.0
+		if stage=="CAST":
+			dist=clampf((t-0.16*i)*1.6,0,1)
+			if dist<0.12:continue
+		var grip:=pivot+Vector2(s*(4+5*dist),2-3*dist)
+		var angle:float=-PI/2+s*(0.31+sin(clock*6+s)*0.07+(1-dist)*1.8)
+		if slash and s==hand:
+			var origin:=dir.angle()
+			var u:=0.0
+			if stage=="WINDUP":u=0.14*t
+			elif stage=="ACTIVE":u=0.14+0.67*t
+			else:u=0.81+0.19*t
+			angle=origin+s*lerpf(-1.55,1.62,u)
+			var ray:=Vector2.from_angle(angle)
+			grip=pivot+ray*12
+			if stage=="ACTIVE" or (stage=="RECOVERY" and t<0.6):
+				var fade:=1-t if stage=="RECOVERY" else 1.0
+				for band in 3:
+					var radius:=34.0-3*band
+					var sweep:float=1.85-0.35*band
+					arc(pivot,radius,angle-s*sweep,angle,Color(0.51,0.76,0.97,0.56*fade),3)
+					arc(pivot,radius+1,angle-s*sweep,angle,Color(1,1,1,fade),2)
+				glint(pivot+ray*34,Color.WHITE)
+		var shoulder:=pivot+Vector2(s*4,0)
+		bar(shoulder,grip,5,INK)
+		bar(shoulder,grip,3,Color("eaf0f9"))
+		sock(grip,Vector2.from_angle(angle),s,dist)
+		if stage=="CAST" and t>0.72:glint(grip+Vector2(s*7,-15),ICE)
 
 func golden():
 	var p:=Vector2(0,-11)
@@ -245,6 +291,6 @@ func _draw():
 		"snack":meal()
 		"train":training()
 		"smash":racket()
-		"counter":petals()
+		"socks":dual_socks()
 		"gold":golden()
 		"dunk":basketball()

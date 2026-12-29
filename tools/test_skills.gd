@@ -2,7 +2,7 @@ extends "res://tools/test_boss.gd"
 
 const DATA:={
 	&"waic":[150,50,0.75,0.8,3.2,"沙县小吃"],&"su":[90,120,1.2,1.2,4.4,"后场扣杀"],
-	&"boss":[100,110,1.1,1.05,4.0,"刺桐风影"],&"huoshan":[120,100,1,1,3.6,"南平加练"],
+	&"boss":[100,110,1.1,1.05,4.0,"油条乱舞"],&"huoshan":[120,100,1,1,3.6,"南平加练"],
 	&"lazy":[105,110,1.05,1,4.0,"黄金左脚"],&"pc":[105,110,1.1,1.05,4.0,"李家妈篮球"]
 }
 const BASE:=Vector2(144,216)
@@ -111,7 +111,7 @@ func interrupted(id):
 	var before:=Vector2(h.health,h.stamina)
 	enemy.strike=d.rules.punch
 	d.impact(enemy,h)
-	check(h.state==F.State.HIT and h.vitals.rage==10 and h.health<before.x,"interruptible "+id)
+	check(h.state==F.State.HIT and h.vitals.rage==(0 if id==&"boss" else 10) and h.health<before.x,"interruptible "+id)
 	var after:=Vector2(h.health,h.stamina)
 	await frames(88)
 	check(not h.special() and h.tech.buff==0 and after==Vector2(h.health,h.stamina),"no delayed reward")
@@ -158,32 +158,6 @@ func meals():
 	check(is_equal_approx(h.knock.length(),55*0.7),"reduced knockback")
 	await frames(430)
 	check(h.tech.buff==0 and is_equal_approx(h.push(),55*1.15) and is_equal_approx(h.base_damage(h.strike),14*1.2),"buff expired")
-
-func counter():
-	await start(&"boss")
-	enemy.body.position=BASE+Vector2(22,0)
-	extra.body.position=BASE+Vector2(17,15)
-	await cast()
-	await frames(6)
-	await pic("boss")
-	check(player.position.x<BASE.x and h.state==F.State.EVADE,"backstep")
-	enemy.facing=3
-	enemy.strike=d.rules.punch
-	enemy.enter(F.State.ACTIVE,0.06)
-	check(enemy.in_range(h),"incoming would hit old position")
-	await frames(3)
-	check(h.state==F.State.DASH and h.health==100 and h.tech.counter_id==enemy.vitals.character_id,"lock real source")
-	await frames(8)
-	await pic("counter")
-	check(enemy.health==enemy.vitals.max_health-28 and extra.health==extra.vitals.max_health and h.health==100,"one counter no collateral")
-	await frames(38)
-	check(h.state==F.State.FREE,"short recovery")
-	await start(&"boss")
-	await cast()
-	await frames(19)
-	check(h.state==F.State.ENDLAG and h.tech.counter_id==&"" and enemy.health==105 and absf(BASE.x-player.position.x-22)<2,"miss no counter")
-	await frames(18)
-	check(h.state==F.State.FREE and h.vitals.rage==0,"evade expiry")
 
 func offense(id):
 	await start(id)
@@ -243,7 +217,6 @@ func geometry(id):
 	player.position=Vector2(108,197)
 	enemy.body.position=Vector2(88,183)
 	h.facing=3
-	if id==&"boss":h.facing=2
 	await cast()
 	var x:=108.0
 	var wall_block:=false
@@ -254,7 +227,7 @@ func geometry(id):
 			wall_block=not h.in_range(enemy)
 		await physics_frame
 	check(x>=102.8 and x<108,"chair blocks movement "+id)
-	if id!=&"boss":check(wall_block,"chair blocks hit "+id)
+	check(wall_block,"chair blocks hit "+id)
 
 func bot_use(id):
 	var main:=&"lazy" if SEATS[id].begins_with("L") else &"su"
@@ -265,10 +238,6 @@ func bot_use(id):
 	if id==&"waic":
 		check(not enemy.tech.wants(enemy,h),"no overheal")
 		enemy.vitals.health=70
-	if id==&"boss":
-		check(not enemy.tech.wants(enemy,h),"no blind counter")
-		enemy.body.position=BASE+Vector2(20,0)
-		h.attack(d.rules.punch)
 	await frames(2)
 	check(enemy.special() and enemy.vitals.rage==0,"NPC activates "+id)
 	check(not enemy.tech.begin(enemy),"no repeat "+id)
@@ -278,10 +247,9 @@ func run():
 	for id in DATA:
 		await basics(id)
 		await bot_use(id)
-		if id!=&"boss":await interrupted(id)
+		await interrupted(id)
 	await meals()
-	await counter()
 	for id in [&"su",&"lazy",&"pc"]:await offense(id)
-	for id in [&"su",&"pc",&"boss"]:await geometry(id)
+	for id in [&"su",&"pc"]:await geometry(id)
 	print("SKILLS: %d checks, %d failures"%[cases,failures])
 	quit(int(failures>0))

@@ -6,8 +6,7 @@ var kind:String
 var hit:=Strike.new()
 var victims:={}
 var buff:=0.0
-var counter_id:StringName
-var evade_from:Vector2
+var hand:=0
 var heading:=Vector2.ZERO
 var distance:=0.0
 var landing:=false
@@ -17,8 +16,17 @@ var strike_damage:=0.0
 func _init(f):
 	cfg=f.style.skill
 	kind=cfg.get("kind","")
+	if kind=="socks":
+		# Keep the shared punch resource immutable, including the BOSS reach bonus.
+		var punch:Strike=f.rules.punch
+		hit=punch.duplicate()
+		strike_damage=f.base_damage(punch)*cfg.damage
+		hit.damage=roundi(strike_damage)
+		hit.reach=f.reach(punch)*cfg.reach_scale
+		hit.stun=cfg.stun
+		return
 	if not cfg.has("active"):return
-	var base:Strike=f.rules.punch if kind=="counter" else f.rules.kick
+	var base:Strike=f.rules.kick
 	strike_damage=f.base_damage(base)*cfg.damage
 	hit.damage=roundi(strike_damage)
 	hit.push=cfg.push if cfg.has("push") else base.push*cfg.push_scale
@@ -42,11 +50,7 @@ func wants(f,target) -> bool:
 			return (f.health<=f.vitals.max_health*cfg.ai_need or f.stamina<=f.vitals.max_stamina*cfg.ai_need) and (length>=cfg.ai_min or target.state==f.State.ENDLAG)
 		"train":
 			return length>=cfg.ai_min or (target.state in [f.State.RECOVERY,f.State.ENDLAG,f.State.HIT] and target.remaining>=cfg.ai_safe_gap)
-		"counter":
-			if target.state not in [f.State.WINDUP,f.State.CAST,f.State.ACTIVE,f.State.SPECIAL]:return false
-			if target.state in [f.State.WINDUP,f.State.CAST] and target.remaining>cfg.ai_lead:return false
-			if target.state==f.State.CAST and target.tech.kind!="gold":return false
-			return target.strike!=null and not target.connected and target.covers(-gap)
+		"socks":return length>=cfg.ai_min and length<=cfg.ai_max and f.stamina>cost()
 		"gold":return length>=cfg.ai_min and length<=hit.reach and gap.normalized().dot(f.DIR[f.facing])>=cos(deg_to_rad(cfg.angle))
 		_:return length>=cfg.ai_min and length<=cfg.ai_max
 
@@ -54,28 +58,40 @@ func begin(f) -> bool:
 	if not ready(f):return false
 	f.vitals.rage=0
 	victims.clear()
-	counter_id=&""
+	hand=0
 	f.connected=false
 	f.strike=hit
 	f.knock=Vector2.ZERO
 	heading=f.DIR[f.facing]
-	if kind=="counter":
-		evade_from=f.body.position
-		f.enter(f.State.EVADE,cfg.evade)
-	else:f.enter(f.State.CAST,cfg.windup)
+	f.enter(f.State.CAST,cfg.windup)
 	return true
 
-func dodge(f,attacker):
-	counter_id=attacker.vitals.character_id
-	var delta:Vector2=attacker.body.position-f.body.position
-	f.face(delta)
-	heading=delta.normalized()
-	distance=minf(cfg.distance,maxf(0,delta.length()-14))
-	f.enter(f.State.DASH,cfg.dash)
+func dancing() -> bool:
+	return kind=="socks" and buff>0
+
+func cost() -> float:
+	return cfg.base_cost*cfg.cost_scale
+
+func tick_buff(f,dt:float):
+	if buff<=0:return
+	buff=maxf(0,buff-dt)
+	if kind=="socks":
+		if buff<=0.000001:stop_buff(f)
+		else:f.vitals.dance_left=buff
+
+func stop_buff(f):
+	buff=0.0
+	if kind!="socks":return
+	f.vitals.dance_left=0
+	hand=0
+	victims.clear()
+	if f.strike==hit:
+		f.strike=f.rules.punch
+		if f.state in [f.State.ACTIVE,f.State.WINDUP]:
+			f.enter(f.State.RECOVERY,f.rules.punch.recovery/f.style.tempo)
 
 func velocity(f,dt:float) -> Vector2:
 	var rate:=minf(1.0,maxf(0,f.remaining)/dt)
-	if f.state==f.State.EVADE:return -heading*float(cfg.retreat)/float(cfg.evade)*rate
 	if f.state==f.State.DASH:return heading*distance/float(cfg.dash)*rate
 	return Vector2.ZERO
 
@@ -90,6 +106,11 @@ func advance(f):
 					v.changed.emit()
 					flash=0.32
 					f.enter(f.State.FREE)
+				"socks":
+					buff=cfg.duration
+					f.vitals.dance_left=buff
+					f.strike=null
+					f.enter(f.State.FREE)
 				"train":
 					buff=cfg.duration
 					flash=0.25
@@ -98,7 +119,6 @@ func advance(f):
 					distance=cfg.distance if kind=="smash" else f.rules.kick.reach*cfg.distance_scale
 					f.enter(f.State.DASH,cfg.dash)
 				"gold":f.enter(f.State.SPECIAL,cfg.active)
-		f.State.EVADE:f.enter(f.State.ENDLAG,cfg.miss_recovery)
 		f.State.DASH:
 			landing=kind=="dunk"
 			f.enter(f.State.SPECIAL,cfg.active)
@@ -107,12 +127,12 @@ func advance(f):
 
 func pose(f,t:float) -> int:
 	match f.state:
-		f.State.EVADE:return 15 if t<0.45 else 3
 		f.State.DASH:
 			if kind=="dunk":return 2+int(t*6)%2 if t<0.50 else 5
-			return 5 if kind=="smash" else 4
+			return 5
 		f.State.CAST:
 			match kind:
+				"socks":return 1 if t<0.4 else 14
 				"gold":return 9+int(t>0.5)
 				"smash":return 4+int(t>0.38)
 				"dunk":return 2+int(t*6)%2

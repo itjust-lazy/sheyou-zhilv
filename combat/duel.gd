@@ -339,7 +339,7 @@ func resolve_bout():
 		if winner!=SocialBout.DRAW and winner!=side:return
 		winner=side
 	for fighter in participants:
-		fighter.tech.buff=0.0
+		fighter.tech.stop_buff(fighter)
 		if not fighter.vitals.downed:fighter.enter(Fighter.State.FREE)
 	bout.winner=winner
 	change_phase(Phase.FALL)
@@ -401,7 +401,7 @@ func fight(dt: float):
 		var chosen: Fighter
 		for target in participants:
 			if not attacker.in_range(target):continue
-			if attacker.state==Fighter.State.SPECIAL and attacker.tech.kind in ["gold","dunk"]:
+			if attacker.sweeping() or (attacker.state==Fighter.State.SPECIAL and attacker.tech.kind in ["gold","dunk"]):
 				hits.append([attacker,target])
 			elif not chosen or attacker.body.position.distance_to(target.body.position)<attacker.body.position.distance_to(chosen.body.position):
 				chosen=target
@@ -421,9 +421,6 @@ func apply_hit(attacker:Fighter,target:Fighter):
 		if attacker.tech.victims.has(id):return
 		attacker.tech.victims[id]=true
 	attacker.connected = true
-	if target.state==Fighter.State.EVADE:
-		target.tech.dodge(target,attacker)
-		return
 	blocked = target.take_hit(attacker,true)
 	bout.contact(attacker.vitals.character_id,target.vitals.character_id,blocked)
 	freeze = maxf(freeze,attacker.strike.hitstop * (0.75 if blocked else 1.0))
@@ -434,7 +431,7 @@ func apply_hit(attacker:Fighter,target:Fighter):
 	if target.vitals.exhausted():
 		loser = target
 		target.vitals.downed = true
-		target.tech.buff=0.0
+		target.tech.stop_buff(target)
 		target.brain.routes.repath=0.0
 		target.body.collision_layer = 4
 		target.body.collision_mask = 1
