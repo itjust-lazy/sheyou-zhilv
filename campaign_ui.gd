@@ -1,0 +1,255 @@
+extends Node
+
+const D=preload("res://campaign_data.gd")
+const C=preload("res://campus_rules.gd")
+const MINT:=Color("77edcf")
+const DIM:=Color("bbb1c4")
+const ALERT:=Color("ff9074")
+const NAVY:=Color("211f38")
+const RED:=Color("993f54")
+var book
+var room
+var page:=""
+var lines:Array
+var index:=0
+var resume:=""
+var speaker
+var notice:=""
+var countdown:=0.0
+var confirm:=false
+var profiles:={}
+var h
+
+func _init(campaign):
+	book=campaign
+	room=book.room
+	h=room.hud
+
+func profile(item):
+	if not profiles.has(item.id):profiles[item.id]=book.build_profile(item)
+	return profiles[item.id]
+
+func notify(message:String):
+	notice=message
+	countdown=2.4
+
+func _process(dt):
+	countdown=maxf(0,countdown-dt)
+
+func open(name_:String):
+	page=name_
+	index=0
+	confirm=false
+	countdown=0
+	room.player.set_physics_process(false)
+	room.player.running=false
+	room.player.velocity=Vector2.ZERO
+	C.stride(room.player.sprite,0,0,false)
+
+func start(script_lines:Array,after:String,actor):
+	open("story")
+	lines=script_lines
+	resume=after
+	speaker=actor
+
+func close():
+	var dialogue:=page=="story"
+	page=""
+	countdown=0
+	if dialogue and resume=="chat":
+		room.conversation.present(speaker,false)
+	elif dialogue and resume=="captain":
+		room.game.phase=room.Match.Phase.TALK
+	else:
+		room.player.set_physics_process(not room.player.vitals.resting)
+	resume=""
+	speaker=null
+
+func roster()->Array:
+	return book.actors.values() if page=="party" else book.offers
+
+func action():
+	if page=="party":
+		var actor=roster()[index]
+		if actor==room.player:return
+		if not actor.vitals.chair and actor.profile.character_id not in book.data.hired:return
+		if actor.vitals.chair and String(actor.profile.character_id) not in book.data.met:
+			notify("先在宿舍与这位舍友交谈")
+		elif not room.party.has(actor) and room.party.size()>=C.PARTY_SIZE-1:
+			notify("队伍已满，先选一人转为替补")
+		else:
+			room.toggle_member(actor)
+			notify("已出战" if room.party.has(actor) else "已转为替补")
+		return
+	var item=book.offers[index]
+	if not book.unlocked(item):notify("先战胜"+item.team)
+	elif item.id in book.data.hired:notify("已经加入301")
+	elif room.game.coins<item.price:notify("还差 %d 金币"%(item.price-room.game.coins))
+	elif not confirm:
+		countdown=0
+		confirm=true
+	elif book.hire(item):
+		confirm=false
+		page="party"
+		index=roster().size()-1
+		notify("招募成功！可安排出战")
+
+func handle(event,key:int)->bool:
+	if page=="":
+		if room.game.phase!=room.Match.Phase.IDLE or room.conversation.speaker or room.conversation.busy or room.player.vitals.in_combat:return false
+		if key not in [KEY_T,KEY_M,KEY_ESCAPE]:return false
+		open("party" if key==KEY_T else "tasks")
+		return true
+	if page=="story":
+		if key in [KEY_ESCAPE,KEY_E,KEY_ENTER,KEY_KP_ENTER,KEY_SPACE]:
+			index+=1
+			if key==KEY_ESCAPE or index==lines.size():close()
+	elif page=="tasks":
+		match key:
+			KEY_M,KEY_ESCAPE:close()
+			KEY_T:open("party")
+			KEY_R:
+				book.save()
+				if book.saved and not room.social.save_error:
+					page="leaving"
+					get_tree().change_scene_to_file("res://menu.tscn")
+				else:notify("存档失败，请重试")
+	elif page in ["party","hire"]:
+		match key:
+			KEY_ESCAPE,KEY_T:
+				if confirm:confirm=false
+				else:close()
+			KEY_M:open("tasks")
+			KEY_TAB,KEY_LEFT,KEY_RIGHT,KEY_A,KEY_D:open("hire" if page=="party" else "party")
+			KEY_W,KEY_UP,KEY_S,KEY_DOWN:
+				index=posmod(index+(-1 if key in [KEY_W,KEY_UP] else 1),roster().size())
+				confirm=false
+				countdown=0
+			KEY_E,KEY_ENTER,KEY_KP_ENTER,KEY_SPACE:action()
+	return true
+
+func middle(y:int,msg:String,color:Color,size:=13):
+	h.text_at(150-roundi(h.font.get_string_size(msg,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x/2),y,msg,color,size)
+
+func portrait(tex,x:int,y:int,w:int):
+	h.panel(x,y,w+4,w+4,h.TEAL,MINT)
+	h.draw_texture_rect(tex,Rect2(x+2,y+2,w,w),false)
+
+func dialogue():
+	var line=lines[index]
+	var id:String=book.data.hero if line[0]=="hero" else line[0]
+	var captain:=id=="captain"
+	var club=book.faction()
+	if book.data.chapter==3 and resume!="captain":club=D.FACTIONS[1]
+	elif book.data.chapter==2 and room.game.phase!=room.Match.Phase.TALK and resume!="captain":club=D.FACTIONS[0]
+	var tex
+	var title:String
+	if captain:
+		title=club.boss
+		tex=room.game.portrait
+		if not tex:tex=room.game.VolleyKit.new().portrait() if club.key=="volley" else room.game.WuKit.new().portrait()
+	else:
+		var p=book.actors[id].profile
+		title=p.display_name
+		tex=p.portrait
+	h.bar(0,0,301,384,Color("16132977"))
+	h.panel(8,230,285,144,NAVY,h.GOLD)
+	h.bar(13,235,275,23,RED)
+	h.text_at(21,252,D.TITLES[book.data.chapter],h.PAPER,14)
+	h.text_at(248,252,"%d / %d"%[index+1,lines.size()],h.PAPER)
+	portrait(tex,19,270,46)
+	h.text_at(80,280,title,h.GOLD,15)
+	var y:=300
+	for part in line[1].split("\n"):
+		h.text_at(80,y,part,h.PAPER,12)
+		y+=18
+	h.bar(18,335,265,1,h.TEAL)
+	middle(358,"E / 回车 继续      Esc 跳过本段",MINT)
+
+func header():
+	h.bar(0,0,301,384,Color("15132daa"))
+	h.panel(7,7,287,370,NAVY,h.GOLD)
+	h.text_at(18,31,"301  /  "+("主线" if page=="tasks" else "阵容"),h.GOLD,16)
+	h.text_at(133,30,"金币 %d   声望 %d"%[room.game.coins,room.game.fame],h.PAPER,13)
+	h.bar(16,40,269,2,h.TEAL)
+
+func tasks():
+	header()
+	h.text_at(19,64,D.TITLES[book.data.chapter],MINT,16)
+	h.text_at(19,86,book.goal(),h.PAPER,13)
+	h.text_at(19,106,"目的地  /  "+book.destination(),h.GOLD,13)
+	for i in 2:
+		var club=D.FACTIONS[i]
+		var rec=book.data.records.get(club.key,{"wins":0,"losses":0,"best":0})
+		var y:=118+62*i
+		h.panel(16,y,269,58,h.INK,MINT if rec.wins else h.TEAL)
+		h.text_at(24,y+19,club.team+"  ·  "+club.boss,h.PAPER,14)
+		h.text_at(198,y+19,"%d 胜 %d 负"%[rec.wins,rec.losses],MINT)
+		var line:="首胜  +%d 金币  +%d 声望"%[club.coins,club.fame]
+		if rec.wins:line="招募开放   最快 %.1f 秒"%rec.best
+		elif i==1 and book.data.chapter<2:line="先胜足球队 · 需要 %d 声望"%club.need
+		h.text_at(24,y+42,line,h.GOLD)
+	h.text_at(19,260,"战败后回宿舍，坐自己的椅子补给。",DIM)
+	h.text_at(19,280,"再胜奖励 10 / 5 金币，之后仅记战绩。",DIM)
+	h.panel(18,296,265,33,h.TEAL,MINT)
+	middle(318,"R  保存并返回首页",h.PAPER,14)
+	middle(354,"T  阵容与招募     Esc  返回",h.GOLD)
+
+func team():
+	header()
+	var own:=page=="party"
+	var list:=roster()
+	for i in 2:
+		var active:=own==(i==0)
+		h.panel(17+137*i,49,130,27,h.TEAL if active else h.INK,h.GOLD if active else h.TEAL)
+		h.text_at(31+137*i,68,("出战  %d / %d"%[room.party.size()+1,C.PARTY_SIZE]) if i==0 else "球员招募",h.PAPER,14)
+	var top:=clampi(index-2,0,maxi(0,list.size()-5))
+	for i in range(top,mini(top+5,list.size())):
+		var item=list[i]
+		var y:=82+38*(i-top)
+		var p=item.profile if own else profile(item)
+		var color:Color=h.GOLD if i==index else h.TEAL
+		h.panel(17,y,260,36,h.INK if i!=index else RED,color)
+		portrait(p.portrait,21,y+2,28)
+		h.text_at(59,y+22,p.display_name,h.PAPER,14)
+		if own:
+			var v=item.vitals
+			for k in 2:
+				var value:float=v.health if k==0 else v.stamina
+				var limit:float=v.max_health if k==0 else v.max_stamina
+				h.bar(108,y+10+k*10,81,6,NAVY)
+				h.bar(108,y+10+k*10,int(81*value/limit),6,ALERT if k==0 else MINT)
+			h.text_at(210,y+22,"队长" if item==room.player else "出战" if room.party.has(item) else "替补",MINT if item==room.player or room.party.has(item) else DIM,13)
+		else:
+			h.text_at(111,y+22,("精英" if item.grade else "普通")+" %d 币"%item.price,h.PAPER)
+			h.text_at(212,y+22,"已招" if item.id in book.data.hired else "可招" if book.unlocked(item) else "锁定",MINT if book.unlocked(item) else DIM)
+	h.bar(281,83,3,185,h.INK)
+	h.bar(281,83+185*top/list.size(),3,185*mini(list.size(),5)/list.size(),h.GOLD)
+	var selected=list[index]
+	if own:
+		var v=selected.vitals
+		h.text_at(20,290,"生命 %d/%d    体力 %d/%d"%[v.health,v.max_health,v.stamina,v.max_stamina],h.PAPER,13)
+		var skill:String=v.style.skill.get("name","无")
+		h.text_at(20,310,"专属技能  "+skill,h.GOLD,13)
+	else:
+		h.text_at(20,290,"%s  ·  %02d 号"%[selected.team,selected.number],h.PAPER,13)
+		h.text_at(20,310,"击败对应队伍后可永久招募",h.GOLD,13)
+	h.bar(17,318,267,1,h.TEAL)
+	middle(339,"再按 E 确认支付 %d 金币"%selected.price if confirm else "↑↓ 选择   E "+("出战 / 替补" if own else "招募"),h.PAPER)
+	middle(361,"Tab 切页    M 任务    Esc 返回",MINT,12)
+
+func draw():
+	match page:
+		"story":dialogue()
+		"tasks":tasks()
+		"party","hire":team()
+	if countdown>0 or not book.saved or room.social.save_error:
+		h.panel(10,321,281,26,RED,h.GOLD)
+		middle(340,notice if countdown>0 else "存档失败，请检查磁盘并重试",h.PAPER)
+
+func tracker():
+	if not book.tracking:return
+	h.panel(4,30,293,21,NAVY,h.TEAL)
+	h.text_at(10,45,"M 主线",MINT)
+	h.text_at(55,45,book.goal(),h.PAPER)
+	h.text_at(248,45,"T 队伍",h.GOLD)

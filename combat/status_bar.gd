@@ -18,13 +18,13 @@ func bind(data: Vitals, actor_name: String):
 	queue_redraw()
 
 # Reserve character silhouettes first. Short leaders keep offset tags identifiable.
-static func arrange(views: Array):
+static func arrange(views: Array, offset:=Vector2.ZERO):
 	var taken: Array[Rect2] = []
 	for view in views:
-		var feet: Vector2 = view.stats.feet().round()
+		var feet: Vector2 = view.stats.feet().round()+offset
 		taken.append(Rect2(feet-Vector2(10,29),Vector2(20,30)))
 	for view in views:
-		var head: Vector2 = view.stats.feet().round()-Vector2(0,30)
+		var head: Vector2 = view.stats.feet().round()+offset-Vector2(0,30)
 		var size:=Vector2(80,37) if view.stats.dance_left>0 else SIZE
 		var home:=head-Vector2(size.x*0.5,size.y+(7 if view.stats.dance_left>0 else 2))
 		var rect:=Rect2(home,size)

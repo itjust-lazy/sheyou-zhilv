@@ -106,13 +106,16 @@ func _process(delta):
 func _draw():
 	draw_rect(Rect2(-7,-4,14,4),Color("54283e66"))
 
+func travel_speed() -> float:
+	return SPEED*float(vitals.style.speed)
+
 func _physics_process(delta):
 	var axis := Input.get_vector("west","east","north","south")
 	if axis.x != 0:
 		facing = 2 if axis.x > 0 else 3
 	elif axis.y != 0:
 		facing = 0 if axis.y > 0 else 1
-	velocity = axis*SPEED*float(vitals.style.speed)
+	velocity = axis*travel_speed()
 	move_and_slide()
 	var moving := get_position_delta().length() > 0.01
 	if moving != walking:

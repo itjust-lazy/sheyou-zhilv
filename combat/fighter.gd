@@ -85,7 +85,7 @@ func face(direction: Vector2):
 		facing = 0 if direction.y>0 else 1
 
 func enter(next: State, seconds := 0.0):
-	state = next
+	state = State.FREE if next==State.GUARD and not vitals.can_guard() else next
 	if tech.kind=="socks":vitals.drawing_socks=next==State.CAST
 	duration = seconds
 	remaining = seconds

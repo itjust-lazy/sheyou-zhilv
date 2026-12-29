@@ -48,7 +48,7 @@ func run():
 	Input.action_press("east")
 	Input.action_press("south")
 	await physics_frame
-	check(abs(p.velocity.length()-82)<0.01,"diagonal")
+	check(abs(p.velocity.length()-82.0*p.vitals.style.speed)<0.01,"diagonal")
 	Input.action_release("east")
 	Input.action_release("south")
 	await physics_frame

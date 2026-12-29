@@ -169,6 +169,9 @@ func set_combat(active: bool):
 	in_combat = active
 	changed.emit()
 
+func can_guard() -> bool:
+	return true
+
 func can_act() -> bool:
 	return in_combat and not resting and not downed and not exhausted()
 

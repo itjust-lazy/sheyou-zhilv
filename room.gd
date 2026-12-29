@@ -42,9 +42,20 @@ func seat_exit(character_id: StringName) -> Vector2:
 	var clearance := 1.0 + float(chair.get_meta("foot_width",10))*0.5
 	return chair.global_position + Vector2(-clearance if right else 19+clearance, -4)
 
-var conversation := Conversation.new()
-var duel := preload("res://combat/duel.gd").new()
-var player = preload("res://player.gd").new()
+var conversation = make_conversation()
+const Duel := preload("res://combat/duel.gd")
+var duel := make_duel()
+
+func make_duel() -> Duel:
+	return Duel.new()
+
+var player = make_player()
+
+func make_player():
+	return preload("res://player.gd").new()
+
+func make_conversation():
+	return Conversation.new()
 
 # Swap roles before entering the tree. Identities and home chairs stay together.
 func choose_player(id: StringName) -> bool:
@@ -61,8 +72,11 @@ func choose_player(id: StringName) -> bool:
 			return true
 	return false
 
+func make_vitals(id,maximum,actor) -> Vitals:
+	return Vitals.new(id,seat_for(id),maximum,actor)
+
 func register_status(id: StringName, title: String, actor: Node2D, maximum: float, overlay: CanvasLayer):
-	var data := Vitals.new(id,seat_for(id),maximum,actor)
+	var data := make_vitals(id,maximum,actor)
 	data.name = "Vitals_" + String(id)
 	vitals[id] = data
 	add_child(data)
@@ -119,6 +133,9 @@ func _ready():
 		register_status(data.character_id,data.display_name,resident,duel.rules.rival_stamina,overlay)
 		resident.vitals.auto_rest = true
 		conversation.residents.append(resident)
+	setup_mode(overlay)
+
+func setup_mode(overlay: CanvasLayer):
 	social.bind(vitals,save_path)
 	conversation.social=social
 	overlay.add_child(conversation)

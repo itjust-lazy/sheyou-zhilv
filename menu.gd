@@ -19,8 +19,26 @@ const SUN := Color("ffcf53")
 const LIGHT := Color("fff6ca")
 const ORANGE := Color("ff8145")
 const BLUE := Color("66e0ea")
-const START := Rect2(64,277,173,38)
-const EXIT := Rect2(96,329,109,27)
+const START := Rect2(64,260,173,38)
+const CAMPUS := Rect2(64,307,173,32)
+const EXIT := Rect2(194,348,84,28)
+const CHALLENGE := Rect2(23,348,165,28)
+const CHALLENGE_ACTION := 13
+const Arena := preload("res://challenge.gd")
+const SOLO_TAB := Rect2(20,10,126,31)
+const RUSH_TAB := Rect2(155,10,126,31)
+var rush:=false
+const Records := preload("res://challenge_records.gd")
+var challenge := false
+var difficulty := 1
+var records := ConfigFile.new()
+
+func difficulty_rect(i:int) -> Rect2:
+	return Rect2(21+i*88,286,83,24)
+
+const CAMPUS_ACTION := 12
+const CAMPUS_ROOM := preload("res://campus.tscn")
+var campus := false
 const CONFIRM := Rect2(64,294,173,36)
 const BACK := Rect2(94,342,113,27)
 var choosing := false
@@ -52,9 +70,20 @@ func card(i: int) -> Rect2:
 	return Rect2(18+138*col,72+row*72,127,64)
 
 func at(point: Vector2) -> int:
+	if not choosing and CHALLENGE.has_point(point):return CHALLENGE_ACTION
+	if not choosing and CAMPUS.has_point(point):return CAMPUS_ACTION
 	if choosing:
+		if challenge:
+			if SOLO_TAB.has_point(point):return 14
+			if RUSH_TAB.has_point(point):return 15
+			for i in 3:
+				if difficulty_rect(i).has_point(point):return 20+i
 		for i in ROSTER.size():
 			if card(i).has_point(point): return i
+	if choosing and challenge:
+		if Rect2(21,320,165,36).has_point(point):return PRIMARY
+		if Rect2(191,324,89,27).has_point(point):return SECONDARY
+		return -1
 	if (CONFIRM if choosing else START).has_point(point): return PRIMARY
 	if (BACK if choosing else EXIT).has_point(point): return SECONDARY
 	return -1
@@ -76,6 +105,17 @@ func _input(event: InputEvent):
 	elif event is InputEventKey and event.pressed and not event.echo:
 		var code: int = event.keycode if event.keycode else event.physical_keycode
 		match code:
+			KEY_V:
+				if not choosing:activate(CHALLENGE_ACTION)
+				elif challenge:activate(14)
+			KEY_B:
+				if choosing and challenge:activate(15)
+			KEY_TAB:
+				if choosing and challenge:activate(14 if rush else 15)
+			KEY_1,KEY_2,KEY_3:
+				if choosing and challenge:activate(20+code-KEY_1)
+			KEY_C:
+				if not choosing:activate(CAMPUS_ACTION)
 			KEY_ENTER,KEY_KP_ENTER,KEY_SPACE: activate(PRIMARY)
 			KEY_ESCAPE:
 				if choosing: activate(SECONDARY)
@@ -94,9 +134,19 @@ func _input(event: InputEvent):
 	else: return
 	get_viewport().set_input_as_handled()
 
+func select_challenge(bosses:bool):
+	rush=bosses
+	records=ConfigFile.new()
+	records.load(Records.RUSH_PATH if rush else Records.PATH)
+	queue_redraw()
+
 func activate(index: int):
 	if index<0 or launching: return
-	if index<ROSTER.size():
+	if index>=20:
+		difficulty=index-20
+	elif choosing and challenge and index in [14,15]:
+		select_challenge(index==15)
+	elif index<ROSTER.size():
 		selection=index
 	elif index==SECONDARY:
 		if not choosing:
@@ -104,6 +154,10 @@ func activate(index: int):
 			return
 		choosing=false
 	elif not choosing:
+		challenge=index==CHALLENGE_ACTION
+		campus=index==CAMPUS_ACTION
+		if challenge:select_challenge(false)
+		saved_members={} if challenge else Relations.read_save("user://campus-v1.json" if campus else save_path).get("people",{})
 		choosing=true
 	else:
 		launching=true
@@ -111,8 +165,9 @@ func activate(index: int):
 	focus_at(get_viewport().get_mouse_position())
 
 func launch():
-	var room := ROOM.instantiate()
-	room.save_path=save_path
+	var room = (load("res://rush_arena.gd").new() if rush else Arena.new()) if challenge else (CAMPUS_ROOM if campus else ROOM).instantiate()
+	if challenge:room.difficulty=difficulty
+	elif not campus:room.save_path=save_path
 	if not room.choose_player(ROSTER[selection].character_id):
 		room.free()
 		launching=false
@@ -155,11 +210,11 @@ func play_button(rect: Rect2, title: String):
 	var pulse:=int(time*2)%2
 	for i in 6:
 		bar(x+27+i+pulse,y+h/2-5+i,2,11-i*2,NIGHT)
-	center(155,y+h/2+6,title,NIGHT,18)
+	center(x+w/2+5,y+h/2+6,title,NIGHT,18)
 
 func small_button(rect: Rect2, label: String):
 	block(rect,Color("45365b") if hover==SECONDARY else Color("292748"),SUN if hover==SECONDARY else Color("69638f"))
-	center(150,int(rect.position.y)+18,label,LIGHT,13)
+	center(int(rect.get_center().x),int(rect.position.y)+18,label,LIGHT,13)
 
 func star(x: int,y: int,sz: int):
 	bar(x-sz,y,sz*2+1,1,LIGHT)
@@ -191,15 +246,26 @@ func title_screen():
 	center(150,215,"VS",NIGHT,18,true)
 	center(150,213,"VS",LIGHT,18)
 	play_button(START,"开始游戏")
+	block(CAMPUS,Color("286278") if hover==CAMPUS_ACTION else Color("22475c"),SUN if hover==CAMPUS_ACTION else BLUE)
+	center(150,328,"校园征服模式 [C]",LIGHT,15)
+	block(CHALLENGE,Color("994553"),SUN if hover==CHALLENGE_ACTION else ORANGE)
+	center(105,367,"挑战模式 [V]",LIGHT,14)
 	small_button(EXIT,"退出游戏")
 
 func select_screen():
 	bar(0,0,301,384,Color("151530a9"))
-	for x in [39,208]:
-		bar(x,24,54,2,SUN)
-		bar(x+8,29,38,1,ORANGE)
-	center(150,35,"选择角色",LIGHT,22,true)
-	for col in 2:
+	if challenge:
+		block(SOLO_TAB,TEAL if not rush else NIGHT,SUN if not rush else BLUE if hover==14 else TEAL)
+		block(RUSH_TAB,Color("994553") if rush else NIGHT,SUN if rush else BLUE if hover==15 else TEAL)
+		center(83,31,"1V5 挑战 [V]",LIGHT,15)
+		center(218,31,"Boss 连战 [B]",LIGHT,15)
+		center(150,59,"足球场  ·  勾巴哥 → 吴启轩" if rush else "选择一名角色，迎战其余五人",BLUE,13)
+	else:
+		for x in [39,208]:
+			bar(x,24,54,2,SUN)
+			bar(x+8,29,38,1,ORANGE)
+		center(150,35,"校园征服" if campus else "选择角色",LIGHT,22,true)
+	for col in (0 if challenge else 2):
 		var x:=81+col*138
 		var c:=ORANGE if col==0 else BLUE
 		block(Rect2(x-33,43,67,24),NIGHT,c)
@@ -222,11 +288,20 @@ func select_screen():
 		draw_texture(data.portrait,Vector2(x+12,y+20))
 		center(x+91,y+29,data.display_name,SUN if selected else LIGHT,16)
 		bar(x+64,y+36,57,16,edge if selected else bg)
-		center(x+92,y+49,data.seat_id+" "+Relations.TEAMS[team],NIGHT if selected else LIGHT,12)
+		center(x+92,y+49,Records.label(records,data.character_id,difficulty) if challenge else data.seat_id+" "+Relations.TEAMS[team],NIGHT if selected else LIGHT,12)
 		if selected:
 			bar(x+3,y+3,19,18,SUN)
 			for k in 4:bar(x+6+k,y+11+k,2,3,NIGHT)
 			for k in 8:bar(x+10+k,y+14-k,2,3,NIGHT)
+	if challenge:
+		for i in 3:
+			var r:=difficulty_rect(i)
+			block(r,TEAL if difficulty==i else NIGHT,SUN if difficulty==i else BLUE if hover==20+i else TEAL)
+			center(int(r.get_center().x),303,str(i+1)+" "+Records.LEVELS[i],LIGHT,13)
+		play_button(Rect2(21,320,165,36),"开始连战" if rush else "开始挑战")
+		small_button(Rect2(191,324,89,27),"返回首页")
+		center(150,378,"单人两战 · 中场回 50 血、体力回满" if rush else "角色下方显示该难度最快用时",LIGHT,12)
+		return
 	play_button(CONFIRM,"进入宿舍")
 	small_button(BACK,"返回首页")
 

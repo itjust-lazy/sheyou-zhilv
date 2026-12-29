@@ -21,12 +21,15 @@ var shake_strength:=0.0
 
 func bind(conversation):
 	ui = conversation
+	bind_skill()
+	ui.challenged.connect(begin)
+
+func bind_skill():
 	if not InputMap.has_action(SKILL_ACTION):
 		InputMap.add_action(SKILL_ACTION)
 		var binding:=InputEventKey.new()
 		binding.physical_keycode=OS.find_keycode_from_string(ui.player.vitals.common.key)
 		InputMap.action_add_event(SKILL_ACTION,binding)
-	ui.challenged.connect(begin)
 
 func begin(actor, betrayal:=false):
 	if phase!=Phase.IDLE:
@@ -422,7 +425,7 @@ func apply_hit(attacker:Fighter,target:Fighter):
 		attacker.tech.victims[id]=true
 	attacker.connected = true
 	blocked = target.take_hit(attacker,true)
-	bout.contact(attacker.vitals.character_id,target.vitals.character_id,blocked)
+	if bout:bout.contact(attacker.vitals.character_id,target.vitals.character_id,blocked)
 	freeze = maxf(freeze,attacker.strike.hitstop * (0.75 if blocked else 1.0))
 	spark_time = 0.17
 	spark = target.body.position.lerp(attacker.body.position,0.30)-Vector2(0,14)
