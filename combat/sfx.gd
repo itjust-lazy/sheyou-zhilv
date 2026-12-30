@@ -63,6 +63,8 @@ func trigger(kind:String,id:=0,sustain:=false,gain:=1.0):
 	var special:=kind.begins_with("skill_")
 	var priority:=2 if special else (0 if kind.ends_with("_air") else 1)
 	if kind in ["skill_finish","skill_wall","skill_spike","skill_goal","skill_dunk","fall"]:priority=3
+	# A team can level up while all five voices still play knockout sounds.
+	if kind=="skill_level_up":priority=4
 	for v in voices:
 		if volume==0:v.stop()
 		else:v.volume_db=linear_to_db(volume*0.00165*float(v.get_meta("gain",1.0)))

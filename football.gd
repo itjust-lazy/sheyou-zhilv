@@ -219,6 +219,7 @@ func enlist(body:CharacterBody2D,v,view:Sprite2D,sheet:Texture2D,side:int,index:
 	fighters.append(f)
 
 func start():
+	if room.campaign:room.campaign.growth.begin_battle()
 	phase=Phase.READY
 	timer=C.COUNTDOWN
 	elapsed=0

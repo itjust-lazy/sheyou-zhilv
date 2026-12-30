@@ -43,7 +43,10 @@ const CHALLENGE_ACTION := 13
 const Arena := preload("res://challenge.gd")
 const SOLO_TAB := Rect2(20,10,126,31)
 const RUSH_TAB := Rect2(155,10,126,31)
+const PAIR_BUTTON := Rect2(20,45,126,23)
+const NINE_BUTTON := Rect2(155,45,126,23)
 var rush:=false
+var nine:=false
 const Records := preload("res://challenge_records.gd")
 var challenge := false
 var difficulty := 1
@@ -105,6 +108,8 @@ func at(point: Vector2) -> int:
 		if challenge:
 			if SOLO_TAB.has_point(point):return 14
 			if RUSH_TAB.has_point(point):return 15
+			if rush and PAIR_BUTTON.has_point(point):return 23
+			if rush and NINE_BUTTON.has_point(point):return 24
 			for i in 3:
 				if difficulty_rect(i).has_point(point):return 20+i
 		for i in ROSTER.size():
@@ -156,7 +161,10 @@ func _input(event: InputEvent):
 				if not choosing:activate(CHALLENGE_ACTION)
 				elif challenge:activate(14)
 			KEY_B:
+				if not choosing:activate(CHALLENGE_ACTION)
 				if choosing and challenge:activate(15)
+			KEY_N:
+				if choosing and challenge and rush:activate(23 if nine else 24)
 			KEY_TAB:
 				if choosing and challenge:activate(14 if rush else 15)
 			KEY_1,KEY_2,KEY_3:
@@ -181,10 +189,11 @@ func _input(event: InputEvent):
 	else: return
 	get_viewport().set_input_as_handled()
 
-func select_challenge(bosses:bool):
+func select_challenge(bosses:bool,extended:=false):
 	rush=bosses
+	nine=rush and extended
 	records=ConfigFile.new()
-	records.load(Records.RUSH_PATH if rush else Records.PATH)
+	records.load(Records.NINE_PATH if nine else Records.RUSH_PATH if rush else Records.PATH)
 	queue_redraw()
 
 func activate(index: int):
@@ -222,7 +231,9 @@ func activate(index: int):
 		campus=true
 		launching=true
 		launch.call_deferred()
-	elif index>=20:
+	elif choosing and challenge and rush and index in [23,24]:
+		select_challenge(true,index==24)
+	elif index in [20,21,22]:
 		difficulty=index-20
 	elif choosing and challenge and index in [14,15]:
 		select_challenge(index==15)
@@ -250,7 +261,9 @@ func activate(index: int):
 
 func launch():
 	var room = preload("res://debug_room.gd").new() if training else (load("res://rush_arena.gd").new() if rush else Arena.new()) if challenge else (CAMPUS_ROOM if campus else ROOM).instantiate()
-	if challenge:room.difficulty=difficulty
+	if challenge:
+		room.difficulty=difficulty
+		if rush:room.set_course(nine)
 	elif campus:room.configure_story(story_path,slot if continuing else {},campus_social,not continuing and not slot.is_empty(),tracking)
 	elif not training:room.save_path=save_path
 	if not room.choose_player(StringName(slot.hero) if continuing else ROSTER[selection].character_id):
@@ -364,7 +377,12 @@ func select_screen():
 		block(RUSH_TAB,Color("994553") if rush else NIGHT,SUN if rush else BLUE if hover==15 else TEAL)
 		center(83,31,"1V5 挑战 [V]",LIGHT,15)
 		center(218,31,"Boss 连战 [B]",LIGHT,15)
-		center(150,59,"足球场  ·  勾巴哥 → 吴启轩" if rush else "选择一名角色，迎战其余五人",BLUE,13)
+		if rush:
+			block(PAIR_BUTTON,TEAL if not nine else NIGHT,SUN if not nine else BLUE if hover==23 else TEAL)
+			block(NINE_BUTTON,TEAL if nine else NIGHT,SUN if nine else BLUE if hover==24 else TEAL)
+			center(83,61,"经典双战",LIGHT if not nine else BLUE,13)
+			center(218,61,"九人连战 [N]",LIGHT if nine else BLUE,13)
+		else:center(150,59,"选择一名角色，迎战其余五人",BLUE,13)
 	else:
 		for x in [39,208]:
 			bar(x,24,54,2,SUN)
@@ -410,7 +428,7 @@ func select_screen():
 			center(int(r.get_center().x),303,str(i+1)+" "+Records.LEVELS[i],LIGHT,13)
 		play_button(Rect2(21,320,165,36),"开始连战" if rush else "开始挑战")
 		small_button(Rect2(191,324,89,27),"返回首页")
-		center(150,378,"单人两战 · 中场回 50 血、体力回满" if rush else "角色下方显示该难度最快用时",LIGHT,12)
+		center(150,378,("足球场 · 九战 · 中场回50血，体力回满" if nine else "足球场 · 勾巴哥 → 吴启轩 · 中场回50血") if rush else "角色下方显示该难度最快用时",LIGHT,12)
 		return
 	play_button(CONFIRM,"开始练习" if training else "新游戏" if campus else "进入宿舍")
 	small_button(BACK,"返回首页")

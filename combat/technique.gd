@@ -21,14 +21,14 @@ func _init(f):
 		# Keep the shared punch resource immutable, including the BOSS reach bonus.
 		var punch:Strike=f.rules.punch
 		hit=punch.duplicate()
-		strike_damage=f.base_damage(punch)*cfg.damage
+		strike_damage=f.base_damage(punch,false)*cfg.damage
 		hit.damage=roundi(strike_damage)
 		hit.reach=f.reach(punch)*cfg.reach_scale
 		hit.stun=cfg.stun
 		return
 	if not cfg.has("active"):return
 	var base:Strike=f.rules.kick
-	strike_damage=f.base_damage(base)*cfg.damage
+	strike_damage=f.base_damage(base,false)*cfg.damage
 	hit.damage=roundi(strike_damage)
 	hit.push=cfg.push if cfg.has("push") else base.push*cfg.push_scale
 	hit.reach=cfg.reach if cfg.has("reach") else f.reach(base)*cfg.reach_scale

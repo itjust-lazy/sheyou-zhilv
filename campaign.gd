@@ -6,6 +6,8 @@ const Profile=preload("res://npc/profile.gd")
 const Stats=preload("res://campus_vitals.gd")
 const Interface=preload("res://campaign_ui.gd")
 const Outfit=preload("res://rival_kit.gd")
+const Growth=preload("res://campus_growth.gd")
+var growth:Growth
 var room
 var path:String
 var data:Dictionary
@@ -46,8 +48,10 @@ func begin():
 			"active":[],"hired":[],"stats":{},"records":{},"seen":[],"met":[],"areas":["301宿舍"],"pending":""}
 	g.coins=data.coins
 	g.fame=data.fame
+	growth=Growth.new(data)
 	actors[data.hero]=room.player
 	for a in room.conversation.residents:actors[String(a.profile.character_id)]=a
+	for bar in room.bars:growth.register_actor(bar.stats._occupant,bar)
 	for item in offers:
 		if item.id in data.hired:create_guest(item)
 	for id in actors:
@@ -123,6 +127,8 @@ func arrived():
 	if start_debrief():return
 	if data.chapter==0 and room.area=="校园广场" and data.met.size()==5 and room.party.size()==C.PARTY_SIZE-1:
 		data.chapter=1
+		growth.gather([room.player]+room.party.keys())
+		ui.earned(growth.report)
 		data.areas=room.OPEN.duplicate()
 		data.areas.erase(D.FACTIONS[1].area)
 		if scene("plaza"):return
@@ -143,8 +149,11 @@ func captain()->bool:
 
 func settle(won:bool):
 	var g=room.game
+	if not growth.fighting:return
 	var club:=faction()
 	var record:Dictionary=data.records.get(club.key,{"wins":0,"losses":0,"best":0.0})
+	growth.finish_battle(g,won,club.key,record.wins==0)
+	if won:ui.earned(growth.report)
 	data.records[club.key]=record
 	g.prize=0
 	g.renown=0
@@ -277,6 +286,7 @@ func create_guest(item):
 	var bar=room.StatusBar.new()
 	bar.compact_when_idle=true
 	bar.bind(v,item.name)
+	growth.register_actor(a,bar)
 	room.bars[0].get_parent().add_child(bar)
 	room.bars.append(bar)
 	bar.hide()

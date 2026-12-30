@@ -191,7 +191,10 @@ func _process(dt):
 		for bar in bars:
 			bar.visible=campaign.ui.resume!="recover" and (bar.stats.chair!=null or party.get(bar.stats._occupant)!=null)
 			if bar.visible:views.append(bar)
-		StatusBar.arrange(views)
+		var prompt:=Rect2()
+		if conversation.nearby and not conversation.speaker:
+			prompt=Rect2(int(conversation.nearby.global_position.x)-58,conversation.prompt_y,116,28)
+		StatusBar.arrange(views,Vector2.ZERO,prompt)
 	else:super(dt)
 	hud.queue_redraw()
 

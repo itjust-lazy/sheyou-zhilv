@@ -2,6 +2,7 @@ extends RefCounted
 
 const PATH := "user://challenge-1v5.cfg"
 const RUSH_PATH := "user://challenge-boss-rush.cfg"
+const NINE_PATH := "user://challenge-nine-rush.cfg"
 const LEVELS := ["简单","普通","困难"]
 const SCALE := [0.75,1.0,1.2]
 

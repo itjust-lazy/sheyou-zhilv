@@ -60,9 +60,10 @@ func reach(move:Strike) -> float:
 	if move==rules.kick:return move.reach*style.kick_reach
 	return move.reach
 
-func base_damage(move:Strike) -> float:
-	if move==rules.punch:return move.damage*style.punch_power*(tech.cfg.punch_power if tech and tech.kind=="train" and tech.buff>0 else 1.0)
-	if move==rules.kick:return move.damage*style.kick_power
+func base_damage(move:Strike,ordinary:=true) -> float:
+	var scale:float=style.get("basic_power",1.0) if ordinary else 1.0
+	if move==rules.punch:return move.damage*style.punch_power*scale*(tech.cfg.punch_power if tech and tech.kind=="train" and tech.buff>0 else 1.0)
+	if move==rules.kick:return move.damage*style.kick_power*scale
 	return tech.strike_damage
 
 func push() -> float:

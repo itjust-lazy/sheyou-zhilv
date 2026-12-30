@@ -22,6 +22,11 @@ var hud=preload("res://combat/pixel_panel.gd").new()
 var paused:=false
 var leaving:=false
 var option:=0
+var nine:=false
+
+func set_course(extended:bool):
+	nine=extended
+	record_path=Rush.Records.NINE_PATH if nine else RECORD_PATH
 
 func choose_player(id:StringName)->bool:
 	for data in Roster:
@@ -86,10 +91,10 @@ func draw_overlay():
 	if not paused and duel.phase!=Rush.Phase.RESULT:return
 	hud.bar(0,0,301,384,Color("15132d99"))
 	hud.panel(26,67,249,268,hud.INK,hud.GOLD)
-	var win:bool=duel.defeated==duel.ROUNDS.size()
+	var win:bool=duel.defeated==duel.rounds.size()
 	var title:String="连战暂停" if paused else "连战通关" if win else "连战失败"
 	hud.text_at(98,106,title,hud.GOLD,24)
-	hud.text_at(51,137,"击败 %d / %d    用时 %.2f 秒"%[duel.defeated,duel.ROUNDS.size(),duel.total+(duel.elapsed if paused and duel.phase==Rush.Phase.PLAY else 0)],hud.PAPER,14)
+	hud.text_at(51,137,"击败 %d / %d    用时 %.2f 秒"%[duel.defeated,duel.rounds.size(),duel.total+(duel.elapsed if paused and duel.phase==Rush.Phase.PLAY else 0)],hud.PAPER,14)
 	hud.text_at(51,164,player.DISPLAY_NAME+"  ·  "+duel.Records.LEVELS[difficulty]+"  ·  足球场",hud.PAPER,14)
 	var note:String="回车确认 · Esc 继续" if paused else duel.record_note if win else "止步于 "+duel.captain_name
 	hud.text_at(51,191,note,hud.GOLD,13)
@@ -138,6 +143,7 @@ func navigate(i:int):
 	var next
 	if i==0:
 		next=get_script().new()
+		next.set_course(nine)
 		next.difficulty=difficulty
 		next.record_path=record_path
 		next.choose_player(player.CHARACTER_ID)
@@ -151,7 +157,7 @@ func navigate(i:int):
 	get_tree().current_scene=next
 	if i==1:
 		next.activate(next.CHALLENGE_ACTION)
-		next.select_challenge(true)
+		next.select_challenge(true,nine)
 	queue_free()
 
 func _exit_tree():

@@ -1,6 +1,8 @@
 extends Node
 
 const D=preload("res://campaign_data.gd")
+const Growth=preload("res://campus_growth.gd")
+const Audio=preload("res://combat/sfx.gd")
 const C=preload("res://campus_rules.gd")
 const MINT:=Color("77edcf")
 const DIM:=Color("bbb1c4")
@@ -22,6 +24,9 @@ var leaders:={}
 var speaker_club:={}
 var boss_tex:Texture2D
 var h
+var show_report:=false
+var fanfare:=0.0
+var detail:=false
 
 func _init(campaign):
 	book=campaign
@@ -38,9 +43,17 @@ func notify(message:String):
 
 func _process(dt):
 	countdown=maxf(0,countdown-dt)
+	if fanfare>0:
+		fanfare-=dt
+		if fanfare<=0:Audio.skill(self,"level_up")
+
+func earned(report:Dictionary):
+	show_report=false
+	if not report.is_empty() and report.up:fanfare=.3
 
 func open(name_:String):
 	page=name_
+	detail=false
 	index=clampi(book.data.chapter-1,0,D.FACTIONS.size()-2) if page=="tasks" else 0
 	confirm=false
 	countdown=0
@@ -105,6 +118,9 @@ func action():
 
 func handle(key:int)->bool:
 	if page=="":
+		if room.game.phase==room.Match.Phase.RESULT and key==KEY_TAB:
+			show_report=not show_report
+			return true
 		if room.game.phase!=room.Match.Phase.IDLE or room.conversation.speaker or room.conversation.busy or room.player.vitals.in_combat:return false
 		if key not in [KEY_T,KEY_M,KEY_ESCAPE]:return false
 		open("party" if key==KEY_T else "tasks")
@@ -143,10 +159,13 @@ func handle(key:int)->bool:
 				index=book.offers.find_custom(func(o):return o.club==id)
 	elif page in ["party","hire"]:
 		match key:
+			KEY_G:
+				if page=="party":detail=not detail
 			KEY_PAGEUP:index=maxi(0,index-5);confirm=false
 			KEY_PAGEDOWN:index=mini(roster().size()-1,index+5);confirm=false
 			KEY_ESCAPE,KEY_T:
-				if confirm:confirm=false
+				if detail:detail=false
+				elif confirm:confirm=false
 				else:close()
 			KEY_M:open("tasks")
 			KEY_TAB,KEY_LEFT,KEY_RIGHT,KEY_A,KEY_D:open("hire" if page=="party" else "party")
@@ -297,6 +316,17 @@ func team():
 	header()
 	var own:=page=="party"
 	var list:=roster()
+	if own and detail:
+		var actor=list[index]
+		portrait(actor.profile.portrait,117,59,62)
+		middle(151,actor.profile.display_name,h.PAPER,17)
+		stats_card(actor,168)
+		var state:Dictionary=book.data.growth[actor.vitals.character_id]
+		var kind:String=actor.vitals.style.skill.get("kind","")
+		if kind!="" and state.tier>0:middle(306,"当前强化  "+Growth.effect(kind,state.tier),h.GOLD)
+		middle(331,"↑ ↓ 切换成员",MINT)
+		middle(355,"G / Esc  返回阵容",h.GOLD)
+		return
 	for i in 2:
 		var active:=own==(i==0)
 		h.panel(17+137*i,49,130,27,h.TEAL if active else h.INK,h.GOLD if active else h.TEAL)
@@ -309,9 +339,10 @@ func team():
 		var color:Color=h.GOLD if i==index else h.TEAL
 		h.panel(17,y,260,36,h.INK if i!=index else RED,color)
 		portrait(p.portrait,21,y+2,28)
-		h.text_at(59,y+22,p.display_name,h.PAPER,14)
+		h.text_at(59,y+(15 if own else 22),p.display_name,h.PAPER,14)
 		if own:
 			var v=item.vitals
+			h.text_at(59,y+29,"Lv.%d"%book.data.growth[v.character_id].level,h.GOLD,11)
 			for k in 2:
 				var value:float=v.health if k==0 else v.stamina
 				var limit:float=v.max_health if k==0 else v.max_stamina
@@ -328,7 +359,10 @@ func team():
 		var v=selected.vitals
 		h.text_at(20,290,"生命 %d/%d    体力 %d/%d"%[v.health,v.max_health,v.stamina,v.max_stamina],h.PAPER,13)
 		var skill:String=v.style.skill.get("name","无")
-		h.text_at(20,310,"专属技能  "+skill,h.GOLD,13)
+		h.text_at(20,310,skill+"   G 成长",h.GOLD,12)
+		var state:Dictionary=book.data.growth[v.character_id]
+		h.text_at(181,309,exp_label(state),MINT,11)
+		exp_bar(state,181,312,91)
 	else:
 		if selected.faction.has("move"):
 			var stats=D.Rivals.stats(selected.faction,selected.number)
@@ -342,12 +376,73 @@ func team():
 	middle(339,"再按 E 确认支付 %d 金币"%selected.price if confirm else "↑↓ 选择   E "+("出战 / 替补" if own else "招募"),h.PAPER)
 	middle(361,"Tab 切页    M 任务    Esc 返回",MINT,12)
 
+func exp_label(state:Dictionary)->String:
+	return "EXP  MAX" if state.level==Growth.CAP else "EXP %d/%d"%[state.xp,Growth.need(state.level)]
+
+func exp_bar(state:Dictionary,x:int,y:int,width:int):
+	var ratio:=1.0 if state.level==Growth.CAP else float(state.xp)/Growth.need(state.level)
+	h.bar(x,y,width,4,h.TEAL)
+	h.bar(x,y,roundi(width*ratio),4,h.GOLD)
+
+func stats_card(actor,y:int):
+	var v=actor.vitals
+	var state:Dictionary=book.data.growth[v.character_id]
+	var rules=room.duel.rules
+	h.panel(17,y,267,115,NAVY,h.GOLD)
+	h.text_at(26,y+17,actor.profile.display_name+"  Lv.%d"%state.level,h.GOLD,13)
+	h.text_at(179,y+17,exp_label(state),MINT)
+	exp_bar(state,26,y+23,249)
+	h.text_at(26,y+43,"生命 %d/%d     体力 %d/%d"%[v.health,v.max_health,v.stamina,v.max_stamina],h.PAPER)
+	var punch:=roundi(rules.punch.damage*v.style.punch_power*v.style.basic_power)
+	var kick:=roundi(rules.kick.damage*v.style.kick_power*v.style.basic_power)
+	h.text_at(26,y+59,"拳 %d   腿 %d   格挡省力 %d%%"%[punch,kick,roundi(Growth.defense(state.level)*100)],h.PAPER)
+	h.bar(26,y+66,249,1,h.TEAL)
+	h.text_at(26,y+82,v.style.skill.get("name","普通队员")+"   "+("强化 %d/3"%state.tier if v.style.skill else ""),MINT)
+	h.text_at(26,y+102,Growth.next_upgrade(v,state),h.GOLD)
+
+func experience_report(t:float):
+	var report:Dictionary=book.growth.report
+	if report.is_empty():return
+	var top:=210 if room.game.phase==room.Match.Phase.CELEBRATE else 108
+	h.panel(10,top,281,161,NAVY,h.GOLD)
+	h.bar(14,top+4,273,23,RED)
+	h.text_at(21,top+21,"参战奖励 +%d EXP"%report.total,h.PAPER,14)
+	h.text_at(181,top+21,"LEVEL UP!" if report.up else "战斗经验",h.GOLD,15)
+	h.text_at(20,top+42,"击倒 +%d   首领 +%d   任务 +%d"%[report.normal,report.boss,report.task],DIM)
+	for i in report.rows.size():
+		var row=report.rows[i]
+		var y:int=top+60+i*18
+		if i%2==0:h.bar(15,y-12,270,17,h.INK)
+		h.text_at(20,y,row.name,h.PAPER)
+		var change:="Lv.%d"%row.before
+		if row.level>row.before:change+=" → %d"%row.level
+		h.text_at(65,y,change,h.GOLD if row.level>row.before else DIM)
+		h.text_at(141,y,"已满级  +0 EXP" if row.before==Growth.CAP else row.unlock if row.unlock!="" else exp_label(row),MINT,11)
+	if report.up and t<2.1:
+		for i in 32:
+			var a:=i*TAU/32
+			var u:=fmod(t*1.4+i*.27,1.0)
+			var at:=Vector2(224,top+15)+Vector2(cos(a)*59,sin(a)*23)*(.8+.4*u)
+			h.bar(roundi(at.x),roundi(at.y),2,2,Color(h.GOLD,1-u))
+
 func draw():
 	match page:
 		"story":dialogue()
 		"tasks":tasks()
 		"guide":guide()
 		"party","hire":team()
+		"":
+			if room.game.phase==room.Match.Phase.CELEBRATE:
+				experience_report(C.CELEBRATION-room.game.timer)
+			elif room.game.phase==room.Match.Phase.RESULT:
+				h.panel(185,49,108,20,NAVY,h.GOLD)
+				h.text_at(194,63,"Tab  经验明细",h.GOLD)
+				if show_report:experience_report(3)
+			elif room.conversation.speaker and not room.conversation.confirming:
+				stats_card(room.conversation.speaker,190 if room.conversation.dialogue_offset() else 79)
+	if page=="story" and book.data.chapter==1 and room.area=="校园广场" and book.growth.report.get("task",0)>0:
+		h.panel(60,192,181,26,NAVY,h.GOLD)
+		middle(210,"集结完成 · 全队 +%d EXP"%book.growth.report.task,h.GOLD)
 	if countdown>0 or not book.saved or room.social.save_error:
 		h.panel(10,321,281,26,RED,h.GOLD)
 		middle(340,notice if countdown>0 else "存档失败，请检查磁盘并重试",h.PAPER)
