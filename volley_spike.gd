@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Sfx=preload("res://combat/sfx.gd")
 const F=preload("res://combat/fighter.gd")
 const CFG=preload("res://campus_rules.gd").SPIKE
 enum Stage {FREE, WINDUP, AIR, FLIGHT, RECOVER}
@@ -74,6 +75,7 @@ func release_target():
 
 func reset():
 	if boss and stage!=Stage.FREE:
+		Sfx.stop_skill(boss.sprite)
 		if locked(boss):restore_view(boss)
 		if target and target_lock>0:restore_view(target)
 		release_target()
@@ -90,6 +92,8 @@ func reset():
 
 func grab():
 	stage=Stage.AIR
+	Sfx.skill(boss.sprite,"grab",true)
+	Sfx.skill(boss.sprite,"rise",true)
 	time=0
 	target_mask=target.body.collision_mask
 	target_layer=target.body.collision_layer
@@ -125,6 +129,8 @@ func aim():
 func strike():
 	aim()
 	stage=Stage.FLIGHT
+	Sfx.stop_skill(boss.sprite)
+	Sfx.skill(boss.sprite,"spike")
 	time=0
 	boss.vitals.rage=0
 	boss_lock=CFG.fall+CFG.recovery
@@ -138,6 +144,7 @@ func strike():
 	if target.health<=0:land()
 
 func land():
+	Sfx.skill(boss.sprite,"finish" if target.health<=0 else "wall")
 	impact=target.body.position
 	dust=0.34
 	shake=0.12
@@ -166,6 +173,7 @@ func advance(dt:float):
 		return
 	if stage==Stage.AIR:
 		if not boss.vitals.can_act() or not target.vitals.can_act():
+			Sfx.stop_skill(boss.sprite)
 			release_target()
 			restore_view(boss)
 			boss.vitals.rage=0

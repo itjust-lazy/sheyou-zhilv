@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Sfx=preload("res://combat/sfx.gd")
 const F=preload("res://combat/fighter.gd")
 const CFG=preload("res://campus_rules.gd").PIN
 enum Stage {FREE, WINDUP, HOLD, RECOVER}
@@ -41,6 +42,7 @@ func locked(f:F)->bool:
 	return (f==boss and stage!=Stage.FREE) or (f==target and stage==Stage.HOLD)
 
 func release():
+	Sfx.stop_skill(boss.sprite)
 	if target and stage==Stage.HOLD:
 		target.sprite.offset=Vector2.ZERO
 		target.sprite.rotation=0
@@ -80,12 +82,14 @@ func advance(dt:float):
 		if time+0.000001<CFG.windup:return
 		time=maxf(0,time-CFG.windup)
 		stage=Stage.HOLD
+		Sfx.skill(boss.sprite,"pin",true)
 		freeze(target)
 		boss.sprite.z_index=2
 		boss.face(target.body.position-boss.body.position)
 	while hits<CFG.ticks and time+0.000001>=(hits+1)*CFG.interval:
 		var damage:float=CFG.damage*pow(CFG.growth,hits)
 		target.vitals.damage(damage,0)
+		Sfx.skill(boss.sprite,"pound",false,0.56+0.11*hits)
 		hits+=1
 		if target.health<=0 or hits==CFG.ticks:
 			release()

@@ -13,7 +13,10 @@ var dance_left:=0.0:
 		if redraw:changed.emit()
 var rage:=0.0:
 	set(value):
+		var was_ready:=charged()
 		rage=0.0 if dance_left>0 or drawing_socks else clampf(value,0,common.rage_limit)
+		if not was_ready and charged() and in_combat and (not style.skill.is_empty() or character_id in [&"football_wu_qixuan",&"volleyball_goubage"]):
+			preload("res://combat/sfx.gd").skill(self,"ready",false,0.74)
 		if _occupant:
 			if _occupant is Sprite2D:glow(_occupant)
 			else:

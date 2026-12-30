@@ -84,7 +84,17 @@ func face(direction: Vector2):
 	elif direction.y != 0:
 		facing = 0 if direction.y>0 else 1
 
+const Sfx=preload("res://combat/sfx.gd")
+
 func enter(next: State, seconds := 0.0):
+	if next in [State.HIT,State.DOWN] or (special() and next==State.FREE):
+		Sfx.stop_skill(sprite)
+	if next==State.ACTIVE and state==State.WINDUP:
+		if sweeping():Sfx.skill(sprite,"slice0" if tech.hand>0 else "slice1",true)
+		if strike==rules.punch:Sfx.emit_sound(body,"punch_air")
+		elif strike==rules.kick:Sfx.emit_sound(body,"kick_air")
+	elif next==State.DOWN and state!=State.DOWN:
+		Sfx.emit_sound(body,"fall")
 	state = State.FREE if next==State.GUARD and not vitals.can_guard() else next
 	if tech.kind=="socks":vitals.drawing_socks=next==State.CAST
 	duration = seconds
@@ -121,6 +131,7 @@ func tick(dt: float):
 	cooldown = maxf(0, cooldown-dt)
 	if remaining<=0:
 		return
+	tech.audio_progress(self,dt)
 	remaining -= dt
 	if remaining>0 and not (state==State.CAST and tech.kind=="socks" and remaining<0.000001):
 		return
@@ -191,11 +202,21 @@ func take_hit(source, simultaneous:=false) -> bool:
 	var guarded := state in [State.GUARD, State.BLOCKED] and incoming.dot(DIR[facing])>0
 	knock = -incoming.normalized() * source.push()*(tech.cfg.received_push if tech.kind=="train" and tech.buff>0 else 1.0)
 	if guarded:
+		Sfx.emit_sound(body,"block")
 		vitals.gain(vitals.common.rage_on_block)
 		vitals.damage(0,vitals.common.guard_cost*style.block_cost)
 		knock *= rules.guard_push_ratio
 		enter(State.BLOCKED, rules.guard_stun)
 	else:
+		if source.strike==source.tech.hit:
+			match source.tech.kind:
+				"gold":Sfx.skill(source.sprite,"goal")
+				"smash":Sfx.skill(source.sprite,"shuttle")
+				"socks":Sfx.skill(source.sprite,"slap")
+		elif source.strike==source.rules.punch:
+			if source.tech.kind=="train" and source.tech.buff>0:Sfx.skill(source.sprite,"power")
+			else:Sfx.emit_sound(body,"punch")
+		elif source.strike==source.rules.kick:Sfx.emit_sound(body,"kick")
 		var loss:=roundi(source.base_damage(source.strike)*source.power)
 		vitals.gain(vitals.common.rage_on_hurt)
 		source.vitals.gain(vitals.common.rage_on_hit)

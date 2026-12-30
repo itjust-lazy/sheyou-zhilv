@@ -19,6 +19,8 @@ func cross_to(dest:String):
 
 func run():
 	var menu=load("res://menu.tscn").instantiate()
+	menu.story_path="user://map-test-%d.cfg"%Time.get_ticks_usec()
+	menu.campus_social=menu.story_path+".json"
 	root.add_child(menu)
 	await hold(KEY_C)
 	check(menu.campus and menu.choosing,"campus menu")
@@ -26,7 +28,12 @@ func run():
 	await process_frame
 	room=current_scene
 	p=room.player
-	check(room.social.path=="user://campus-v1.json" and room.area=="301宿舍","isolated start")
+	check(room.social.path!=room.social.SAVE and room.area=="301宿舍","isolated start")
+	await hold(KEY_ESCAPE)
+	# Map regression starts with both venues open. test_campaign covers unlocking.
+	room.campaign.data.chapter=2
+	room.campaign.data.areas=room.OPEN.duplicate()
+	room.campaign.data.met=["huoshan","boss","pc","waic","su"]
 	room.social.pair(&"lazy",&"su").favor=23
 	p.vitals.health=51
 	p.vitals.stamina=37

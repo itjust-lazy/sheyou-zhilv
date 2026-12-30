@@ -14,6 +14,7 @@ var offers:=D.offers()
 var saved:=true
 var rest_clock:=0.0
 var was_resting:=false
+var recovered:=false
 var tracking:=true
 
 static func load_slot(file:String)->Dictionary:
@@ -61,8 +62,8 @@ func begin():
 			room.party[actors[id]]=null
 	room.squad.regroup()
 	room.conversation.refresh()
-	if not scene("intro") and data.pending!="":scene(data.pending)
-	save()
+	if start_debrief():return
+	if not scene("intro") and data.get("pending","")!="":scene(data.pending)
 
 func save():
 	if data.is_empty():return
@@ -86,8 +87,14 @@ func save():
 func scene(id:String,after:="",actor=null)->bool:
 	if id in data.seen:return false
 	data.seen.append(id)
-	if data.pending==id:data.pending=""
+	if data.get("pending","")==id:data.pending=""
 	var lines:Array=D.SCENES[id] if D.SCENES.has(id) else [[id,D.JOIN[id]]]
+	for club in D.FACTIONS:
+		if id==club.key or id==club.key+"_win":
+			ui.speaker_club=club
+			ui.boss_tex=room.game.portrait
+			if not ui.boss_tex:
+				ui.boss_tex=room.game.VolleyKit.new().portrait() if club.key=="volley" else room.game.WuKit.new().portrait()
 	ui.start(lines,after,actor)
 	save()
 	return true
@@ -103,16 +110,17 @@ func door(dest:String)->bool:
 		ui.notify("先和五名舍友交谈，邀请全员入队")
 		return false
 	if dest not in data.areas and dest!="校园广场":
-		ui.notify("先击败足球队，获得 10 点声望")
+		ui.notify("先击败足球队，获得 %d 点声望"%D.FACTIONS[1].need)
 		return false
 	return true
 
 func arrived():
+	if start_debrief():return
 	if data.chapter==0 and room.area=="校园广场" and data.met.size()==5 and room.party.size()==C.PARTY_SIZE-1:
 		data.chapter=1
 		data.areas=room.OPEN.duplicate()
 		data.areas.erase(D.FACTIONS[1].area)
-		scene("plaza")
+		if scene("plaza"):return
 	save()
 
 func faction()->Dictionary:
@@ -151,21 +159,73 @@ func settle(won:bool):
 		g.fame+=g.renown
 		if data.chapter>=2 and g.fame>=D.FACTIONS[1].need and not D.FACTIONS[1].area in data.areas:
 			data.areas.append(D.FACTIONS[1].area)
-	else:record.losses+=1
+	else:
+		record.losses+=1
+		data.debrief=club.key
 	save()
 	g.saved=saved
+
+# Repeat after every loss. A reload before the conversation ends resumes it
+# at the dorm, without settling the match or paying out a second time.
+func start_debrief()->bool:
+	var id:String=data.get("debrief","")
+	if room.area!="301宿舍" or not D.DEBRIEFS.has(id):return false
+	# Gather in the center aisle, above the dialogue panel, before sitting down.
+	var p=room.player
+	p.position=Vector2(150,185)
+	p.sprite.frame=6
+	var slots:=[Vector2(118,159),Vector2(182,159),Vector2(118,119),Vector2(182,119),Vector2(150,99)]
+	var i:=0
+	for actor in room.party:
+		var pos:Vector2=slots[i]
+		room.party[actor].position=pos
+		actor.facing=2 if pos.x<150 else 3 if pos.x>150 else 0
+		actor.frame=actor.facing*actor.hframes
+		C.stride(actor,actor.facing,0,false)
+		i+=1
+	room.conversation.refresh()
+	ui.start(D.DEBRIEFS[id],"recover",null)
+	room.conversation.queue_redraw()
+	return true
+
+func recover_at_home():
+	var p=room.player
+	p.position=room.seat_exit(p.CHARACTER_ID)
+	p.set_physics_process(true)
+	if not p.sit_down(p.vitals.chair):
+		ui.notify("请回自己的座位休息")
+		return
+	# Keep the active roster intact. Hired players use the existing bench.
+	for actor in room.party:room.squad.seat(actor)
+	for actor in actors.values():
+		var v=actor.vitals
+		v.health=v.max_health
+		v.stamina=v.max_stamina
+		v.changed.emit()
+	data.erase("debrief")
+	recovered=true
+	room.conversation.refresh()
+	room.conversation.queue_redraw()
+	save()
+
+func needs_rest()->bool:
+	for actor in room.party.keys()+[room.player]:
+		if actor.vitals.health<=0:return true
+	return false
 
 func goal()->String:
 	if data.chapter==0:
 		if data.met.size()<5:return D.GATHER%data.met.size()
-		if room.party.size()<5:return "按 T 补齐五名舍友"
+		if room.party.size()<C.PARTY_SIZE-1:return D.REGROUP
 		return D.DEPART
 	if data.chapter==3:return D.COMPLETE
+	if needs_rest():return D.REST
 	return D.FACTIONS[data.chapter-1].goal
 
 func destination()->String:
 	if data.chapter==0:return "301宿舍" if room.party.size()<5 else "校园广场"
 	if data.chapter==3:return "自由探索"
+	if needs_rest():return "301宿舍"
 	return D.FACTIONS[data.chapter-1].area
 
 func unlocked(item)->bool:
@@ -209,11 +269,28 @@ func hire(item)->bool:
 	room.game.coins-=item.price
 	data.hired.append(item.id)
 	create_guest(item)
+	if room.area==faction().area:fill_reserves()
 	save()
 	return true
 
+# A signed athlete cannot appear on both sides of a rematch.
+func fill_reserves():
+	var g=room.game
+	for item in offers:
+		if item.club!=faction().key or item.id not in data.hired:continue
+		var npc=g.club[item.number-1]
+		if npc.has("reserve"):continue
+		npc.reserve=item.number+10
+		var kit=g.VolleyKit.new() if g.volley else g.Kit.new()
+		npc.sprite.texture=kit.make(npc.reserve)
+		npc.bar.title="%02d号"%npc.reserve
+		npc.bar.queue_redraw()
+
 func tick(dt):
 	var resting:bool=room.player.vitals.resting
+	if recovered and not resting:
+		recovered=false
+		room.conversation.queue_redraw()
 	if resting:
 		for id in data.hired:
 			var v=actors[id].vitals

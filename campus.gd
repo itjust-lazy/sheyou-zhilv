@@ -80,7 +80,7 @@ func target() -> String:
 func _input(event):
 	if campaign and not switching and event is InputEventKey:
 		var code:int=event.keycode if event.keycode else event.physical_keycode
-		if event.pressed and not event.echo and campaign.ui.handle(event,code):
+		if event.pressed and not event.echo and campaign.ui.handle(code):
 			get_viewport().set_input_as_handled()
 			return
 		if campaign.ui.page!="":
@@ -116,6 +116,7 @@ func travel(dest: String):
 	switching=false
 
 func swap_map(dest: String):
+	if game.phase==Match.Phase.DEFEAT:game.cleanup()
 	if outdoor:
 		outdoor.free()
 		outdoor=null
@@ -140,6 +141,7 @@ func swap_map(dest: String):
 	bars[0].leader.visible=inside
 	area=dest
 	game.visit(area in ["足球场","室内排球场"])
+	if campaign and game.club.size()>0:campaign.fill_reserves()
 	squad.regroup()
 	if campaign:campaign.arrived()
 
@@ -174,14 +176,14 @@ func _process(dt):
 			var v=view.stats
 			var present:bool=v==player.vitals or party.has(v._occupant) or ((outdoor.field or outdoor.gym) and game.phase!=Match.Phase.RESULT and not vitals.has(v.character_id) and v.chair==null and not v._occupant is Sprite2D)
 			if outdoor.gym and game.phase==Match.Phase.PLAY and game.pin.hide_tag(v):present=false
-			view.visible=present and not v.downed and Rect2(-20,-10,341,450).has_point(v.feet()+offset)
+			view.visible=game.phase!=Match.Phase.DEFEAT and present and not v.downed and Rect2(-20,-10,341,450).has_point(v.feet()+offset)
 			view.leader.visible=view.visible
 			if view.visible:views.append(view)
 		StatusBar.arrange(views,offset)
 	elif campaign:
 		var views:=[]
 		for bar in bars:
-			bar.visible=bar.stats.chair!=null or party.get(bar.stats._occupant)!=null
+			bar.visible=campaign.ui.resume!="recover" and (bar.stats.chair!=null or party.get(bar.stats._occupant)!=null)
 			if bar.visible:views.append(bar)
 		StatusBar.arrange(views)
 	else:super(dt)
@@ -212,6 +214,7 @@ func draw_map_hud():
 		hud.panel(206,7,87,23,hud.TEAL,hud.GOLD)
 		hud.text_at(214,23,"教学楼走廊" if area=="教学楼及教室" else area,hud.PAPER,14)
 		var sign := "↑宿舍 ↓足球" if area=="校园广场" else "↓ 广场出口"
+		if campaign and area=="校园广场" and campaign.data.chapter>=2:sign="↑宿舍 ←排球"
 		if area=="教室":sign="↓ 教学走廊"
 		if area=="教学楼及教室":sign="←教室 办公→"
 		if area=="教师办公室":sign="↓ 走廊 / 广场"
@@ -227,6 +230,7 @@ func draw_map_hud():
 	var msg := "按 E 进入"+dest
 	if dest=="教学楼及教室":msg="按 E 进入教学楼走廊"
 	if dest=="校园广场":msg="按 E 前往校园广场"
+	if campaign and dest=="室内排球场" and dest not in campaign.data.areas:msg="排球馆 · 先战胜足球队"
 	var y := 54 if player.position.y+get_viewport().canvas_transform.origin.y>280 else (304 if hud_offset()>0 else 338)
 	hud.panel(54,y,193,28,hud.TEAL,hud.GOLD)
 	hud.text_at(150-int(hud.font.get_string_size(msg,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x/2),y+19,msg,hud.PAPER,14)

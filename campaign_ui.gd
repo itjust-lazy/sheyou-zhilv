@@ -18,6 +18,8 @@ var notice:=""
 var countdown:=0.0
 var confirm:=false
 var profiles:={}
+var speaker_club:={}
+var boss_tex:Texture2D
 var h
 
 func _init(campaign):
@@ -52,6 +54,9 @@ func start(script_lines:Array,after:String,actor):
 	resume=after
 	speaker=actor
 
+func return_home():
+	get_tree().change_scene_to_file("res://menu.tscn")
+
 func close():
 	var dialogue:=page=="story"
 	page=""
@@ -60,6 +65,8 @@ func close():
 		room.conversation.present(speaker,false)
 	elif dialogue and resume=="captain":
 		room.game.phase=room.Match.Phase.TALK
+	elif dialogue and resume=="recover":
+		book.recover_at_home()
 	else:
 		room.player.set_physics_process(not room.player.vitals.resting)
 	resume=""
@@ -71,8 +78,9 @@ func roster()->Array:
 func action():
 	if page=="party":
 		var actor=roster()[index]
-		if actor==room.player:return
-		if not actor.vitals.chair and actor.profile.character_id not in book.data.hired:return
+		if actor==room.player:
+			notify("队长固定出战")
+			return
 		if actor.vitals.chair and String(actor.profile.character_id) not in book.data.met:
 			notify("先在宿舍与这位舍友交谈")
 		elif not room.party.has(actor) and room.party.size()>=C.PARTY_SIZE-1:
@@ -94,7 +102,7 @@ func action():
 		index=roster().size()-1
 		notify("招募成功！可安排出战")
 
-func handle(event,key:int)->bool:
+func handle(key:int)->bool:
 	if page=="":
 		if room.game.phase!=room.Match.Phase.IDLE or room.conversation.speaker or room.conversation.busy or room.player.vitals.in_combat:return false
 		if key not in [KEY_T,KEY_M,KEY_ESCAPE]:return false
@@ -112,7 +120,7 @@ func handle(event,key:int)->bool:
 				book.save()
 				if book.saved and not room.social.save_error:
 					page="leaving"
-					get_tree().change_scene_to_file("res://menu.tscn")
+					return_home.call_deferred()
 				else:notify("存档失败，请重试")
 	elif page in ["party","hire"]:
 		match key:
@@ -135,19 +143,41 @@ func portrait(tex,x:int,y:int,w:int):
 	h.panel(x,y,w+4,w+4,h.TEAL,MINT)
 	h.draw_texture_rect(tex,Rect2(x+2,y+2,w,w),false)
 
+func draw_defeat():
+	var g=room.game
+	var t:float=D.DEFEAT_SECONDS-g.timer
+	var fade:=minf(t*1.8,1)
+	h.bar(0,0,301,384,Color(0.07,0.07,0.17,0.57*fade))
+	# Staggered pixel streaks and sliding letterbox bars settle at five seconds.
+	for i in 54:
+		var y:=int(fmod(59*i+t*(69+17*(i%4)),404))-15
+		var x:=posmod(i*83-y/4,301)
+		h.bar(x,y,1,4+i%6,Color(0.64,0.74,0.91,0.4*fade))
+	var inset:=roundi(32*fade)
+	h.bar(0,0,301,inset,NAVY)
+	h.bar(0,384-inset,301,inset,NAVY)
+	var top:=55-roundi(184*pow(1.0-minf(t/0.65,1.0),3))
+	h.panel(24,top,253,100,NAVY,ALERT)
+	h.bar(28,top+4,245,21,RED)
+	middle(top+19,"301  /  "+g.team_name+"挑战",h.PAPER)
+	middle(top+59,"挑战失败",ALERT,26)
+	middle(top+83,"击倒 %d 人    用时 %.1f 秒"%[g.club.size()-g.right,g.elapsed],h.PAPER,14)
+	h.bar(28,top+93,roundi(245*t/D.DEFEAT_SECONDS),3,ALERT)
+	if g.timer>0:
+		middle(372,"本轮无奖励    %d 秒"%ceili(g.timer),DIM)
+	else:
+		h.panel(51,285,199,36,h.TEAL,h.GOLD)
+		middle(309,"按回车返回 301 宿舍",h.PAPER,16)
+
 func dialogue():
 	var line=lines[index]
 	var id:String=book.data.hero if line[0]=="hero" else line[0]
 	var captain:=id=="captain"
-	var club=book.faction()
-	if book.data.chapter==3 and resume!="captain":club=D.FACTIONS[1]
-	elif book.data.chapter==2 and room.game.phase!=room.Match.Phase.TALK and resume!="captain":club=D.FACTIONS[0]
 	var tex
 	var title:String
 	if captain:
-		title=club.boss
-		tex=room.game.portrait
-		if not tex:tex=room.game.VolleyKit.new().portrait() if club.key=="volley" else room.game.WuKit.new().portrait()
+		title=speaker_club.boss
+		tex=boss_tex
 	else:
 		var p=book.actors[id].profile
 		title=p.display_name
@@ -155,7 +185,8 @@ func dialogue():
 	h.bar(0,0,301,384,Color("16132977"))
 	h.panel(8,230,285,144,NAVY,h.GOLD)
 	h.bar(13,235,275,23,RED)
-	h.text_at(21,252,D.TITLES[book.data.chapter],h.PAPER,14)
+	var heading:String="301宿舍  ·  赛后感言" if resume=="recover" else D.TITLES[book.data.chapter]
+	h.text_at(21,252,heading,h.PAPER,14)
 	h.text_at(248,252,"%d / %d"%[index+1,lines.size()],h.PAPER)
 	portrait(tex,19,270,46)
 	h.text_at(80,280,title,h.GOLD,15)
@@ -189,8 +220,12 @@ func tasks():
 		if rec.wins:line="招募开放   最快 %.1f 秒"%rec.best
 		elif i==1 and book.data.chapter<2:line="先胜足球队 · 需要 %d 声望"%club.need
 		h.text_at(24,y+42,line,h.GOLD)
-	h.text_at(19,260,"战败后回宿舍，坐自己的椅子补给。",DIM)
-	h.text_at(19,280,"再胜奖励 10 / 5 金币，之后仅记战绩。",DIM)
+	if book.data.chapter==3:
+		h.text_at(19,258,"后续篇章  /  敬请期待",MINT)
+		h.text_at(19,280," · ".join(D.NEXT),DIM)
+	else:
+		h.text_at(19,260,"战败后按回车返寝，感言结束全员回满。",DIM)
+		h.text_at(19,280,"再胜奖励 %d / %d 金币，之后仅记战绩。"%D.REPEATS,DIM)
 	h.panel(18,296,265,33,h.TEAL,MINT)
 	middle(318,"R  保存并返回首页",h.PAPER,14)
 	middle(354,"T  阵容与招募     Esc  返回",h.GOLD)

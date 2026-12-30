@@ -1,5 +1,14 @@
 extends "res://npc/conversation.gd"
 
+func _draw():
+	var campaign=player.get_parent().campaign
+	if campaign and campaign.ui.resume=="recover":return
+	if campaign and campaign.recovered and player.vitals.resting:
+		panel(18,300,265,30,TEAL,GOLD)
+		text_at(35,320,"全员生命、体力已回满  ·  E 起身",PAPER,14)
+		return
+	super()
+
 func present(actor:Resident,betrayal:bool):
 	var book=player.get_parent().campaign
 	if book and not betrayal and book.meet(actor):return

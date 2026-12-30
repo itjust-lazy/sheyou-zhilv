@@ -1,5 +1,6 @@
 extends RefCounted
 # Per-fighter state. Attacks still go through the common geometry and hit resolver.
+const Sfx:=preload("res://combat/sfx.gd")
 const Strike:=preload("res://combat/strike.gd")
 var cfg:Dictionary
 var kind:String
@@ -64,7 +65,35 @@ func begin(f) -> bool:
 	f.knock=Vector2.ZERO
 	heading=f.DIR[f.facing]
 	f.enter(f.State.CAST,cfg.windup)
+	match kind:
+		"gold":Sfx.skill(f.sprite,"charge",true)
+		"train":Sfx.skill(f.sprite,"packet",true)
+		"snack":Sfx.skill(f.sprite,"lid",true)
+		"dunk":Sfx.skill(f.sprite,"bounce",true)
 	return true
+
+# Use the same normalized animation time as skill_art; no delayed callbacks.
+func audio_progress(f,dt:float):
+	if f.state not in [f.State.CAST,f.State.DASH] or f.duration<=0:return
+	var a:float=1.0-f.remaining/f.duration
+	var b:float=1.0-(f.remaining-dt)/f.duration
+	if f.state==f.State.DASH:
+		if kind=="dunk" and a<0.32 and b>=0.32:Sfx.skill(f.sprite,"leap",true)
+		return
+	match kind:
+		"train":
+			if a<0.34 and b>=0.34:Sfx.skill(f.sprite,"crunch",true)
+			if a<0.48 and b>=0.48:Sfx.skill(f.sprite,"flex",true)
+		"snack":
+			for i in 3:
+				var bite:=(i+0.5)/3.0
+				if a<bite and b>=bite:Sfx.skill(f.sprite,"bite"+str(i),true)
+		"socks":
+			for i in 2:
+				var draw:=0.075+0.16*i
+				if a<draw and b>=draw:Sfx.skill(f.sprite,"draw"+str(i),true)
+		"dunk":
+			if a<0.5 and b>=0.5:Sfx.skill(f.sprite,"bounce",true)
 
 func dancing() -> bool:
 	return kind=="socks" and buff>0
@@ -76,10 +105,13 @@ func tick_buff(f,dt:float):
 	if buff<=0:return
 	buff=maxf(0,buff-dt)
 	if kind=="socks":
-		if buff<=0.000001:stop_buff(f)
+		if buff<=0.000001:
+			Sfx.skill(f.sprite,"sheathe")
+			stop_buff(f)
 		else:f.vitals.dance_left=buff
 
 func stop_buff(f):
+	Sfx.stop_skill(f.sprite)
 	buff=0.0
 	if kind!="socks":return
 	f.vitals.dance_left=0
@@ -104,6 +136,7 @@ func advance(f):
 					v.health=minf(v.max_health,v.health+cfg.heal)
 					v.stamina=minf(v.max_stamina,v.stamina+cfg.restore)
 					v.changed.emit()
+					Sfx.skill(f.sprite,"heal")
 					flash=0.32
 					f.enter(f.State.FREE)
 				"socks":
@@ -118,9 +151,15 @@ func advance(f):
 				"smash","dunk":
 					distance=cfg.distance if kind=="smash" else f.rules.kick.reach*cfg.distance_scale
 					f.enter(f.State.DASH,cfg.dash)
-				"gold":f.enter(f.State.SPECIAL,cfg.active)
+					Sfx.skill(f.sprite,"rush" if kind=="smash" else "bounce",true)
+				"gold":
+					Sfx.stop_skill(f.sprite)
+					Sfx.skill(f.sprite,"boot",true)
+					f.enter(f.State.SPECIAL,cfg.active)
 		f.State.DASH:
 			landing=kind=="dunk"
+			Sfx.stop_skill(f.sprite)
+			Sfx.skill(f.sprite,"dunk" if landing else "racket")
 			f.enter(f.State.SPECIAL,cfg.active)
 		f.State.SPECIAL:f.enter(f.State.ENDLAG,cfg.recovery)
 		f.State.ENDLAG:f.enter(f.State.FREE)

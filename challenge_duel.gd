@@ -101,7 +101,7 @@ func apply_hit(attacker:Fighter,target:Fighter):
 		if target!=hero:knocked+=1
 
 func resolve_bout():
-	if finished or (hero.health>0 and knocked<5):return
+	if finished or (hero.health>0 and knocked<bots.size()):return
 	finished=true
 	celebrating=true
 	buffered=null
@@ -121,7 +121,7 @@ func resolve_bout():
 			f.facing=0
 			winners.append(f)
 		f.display()
-	if hero.health>0:
+	if hero.health>0 and not record_path.is_empty():
 		result_note=Records.record(hero.vitals.character_id,difficulty,seconds,record_path)
 	change_phase(Phase.IDLE)
 
@@ -199,8 +199,11 @@ func navigate(index:int):
 			next.selection=next.ROSTER.find(ui.player.profile)
 	tree.root.add_child(next)
 	tree.current_scene=next
-	if index==1:next.activate(next.CHALLENGE_ACTION)
+	if index==1:next.activate(selection_action(next))
 	room.queue_free()
+
+func selection_action(menu) -> int:
+	return menu.CHALLENGE_ACTION
 
 func _exit_tree():
 	get_viewport().canvas_transform=Transform2D.IDENTITY
@@ -234,7 +237,7 @@ func _draw():
 	panel(29,37,243,313,INK,GOLD)
 	centered(76,"已暂停" if paused else ("挑战成功" if hero.health>0 else "挑战失败"),GOLD,23)
 	centered(103,hero.body.DISPLAY_NAME+"   /   "+Records.LEVELS[difficulty],PAPER,16)
-	centered(131,"用时 %.2f 秒     击倒 %d/5"%[seconds,knocked],PAPER)
+	centered(131,"用时 %.2f 秒     击倒 %d/%d"%[seconds,knocked,bots.size()],PAPER)
 	centered(157,"造成伤害 %s     承受伤害 %s"%[dealt,received],PAPER,13)
 	if paused:
 		centered(184,"WASD 移动    J 拳击    K 踢腿",GOLD,12)

@@ -19,10 +19,26 @@ const SUN := Color("ffcf53")
 const LIGHT := Color("fff6ca")
 const ORANGE := Color("ff8145")
 const BLUE := Color("66e0ea")
-const START := Rect2(64,260,173,38)
-const CAMPUS := Rect2(64,307,173,32)
-const EXIT := Rect2(194,348,84,28)
-const CHALLENGE := Rect2(23,348,165,28)
+const START := Rect2(13,303,135,33)
+const CAMPUS := Rect2(13,254,161,39)
+const RESUME := Rect2(177,254,111,39)
+const SETTINGS := Rect2(13,342,84,30)
+const EXIT := Rect2(204,342,84,30)
+const DEBUG_BUTTON:=Rect2(101,342,99,30)
+const DEBUG_ACTION:=18
+var training:=false
+const CHALLENGE := Rect2(153,303,135,33)
+const Story=preload("res://campaign.gd")
+const OPTIONS="user://301-settings.cfg"
+var story_path:=Story.D.SAVE
+var campus_social:=Story.D.SOCIAL
+var slot:={}
+var continuing:=false
+var overlay:=""
+var tracking:=true
+var fullscreen:=false
+var opt:=0
+const Sfx=preload("res://combat/sfx.gd")
 const CHALLENGE_ACTION := 13
 const Arena := preload("res://challenge.gd")
 const SOLO_TAB := Rect2(20,10,126,31)
@@ -51,6 +67,12 @@ var bold := SystemFont.new()
 
 func _ready():
 	super()
+	slot=Story.load_slot(story_path)
+	var cfg:=ConfigFile.new()
+	if cfg.load(OPTIONS)==OK:
+		tracking=cfg.get_value("settings","tracking",true)
+		fullscreen=cfg.get_value("settings","fullscreen",false)
+		if fullscreen:get_window().mode=Window.MODE_FULLSCREEN
 	saved_members=Relations.read_save(save_path).get("people",{})
 	bold.font_names=PackedStringArray(["Microsoft YaHei","SimHei","Noto Sans CJK SC"])
 	bold.font_weight=700
@@ -70,6 +92,13 @@ func card(i: int) -> Rect2:
 	return Rect2(18+138*col,72+row*72,127,64)
 
 func at(point: Vector2) -> int:
+	if overlay!="":
+		for i in (4 if overlay=="options" else 3):
+			if option_button(i).has_point(point):return 31+i
+		return -1
+	if not choosing and RESUME.has_point(point):return 16 if not slot.is_empty() else -1
+	if not choosing and DEBUG_BUTTON.has_point(point):return DEBUG_ACTION
+	if not choosing and SETTINGS.has_point(point):return 17
 	if not choosing and CHALLENGE.has_point(point):return CHALLENGE_ACTION
 	if not choosing and CAMPUS.has_point(point):return CAMPUS_ACTION
 	if choosing:
@@ -104,7 +133,25 @@ func _input(event: InputEvent):
 		activate(at(event.position))
 	elif event is InputEventKey and event.pressed and not event.echo:
 		var code: int = event.keycode if event.keycode else event.physical_keycode
+		if overlay!="":
+			match code:
+				KEY_UP,KEY_DOWN,KEY_W,KEY_S:opt=posmod(opt+(-1 if code in [KEY_UP,KEY_W] else 1),4 if overlay=="options" else 3)
+				KEY_LEFT,KEY_RIGHT:
+					if overlay=="options" and opt==2:activate(35 if code==KEY_LEFT else 36)
+				KEY_ENTER,KEY_SPACE,KEY_KP_ENTER:activate(31+opt)
+				KEY_ESCAPE:overlay=""
+			queue_redraw()
+			get_viewport().set_input_as_handled()
+			return
 		match code:
+			KEY_F:
+				if not choosing:activate(PRIMARY)
+			KEY_R:
+				if not choosing:activate(16)
+			KEY_O:
+				if not choosing:activate(17)
+			KEY_F3:
+				if not choosing:activate(DEBUG_ACTION)
 			KEY_V:
 				if not choosing:activate(CHALLENGE_ACTION)
 				elif challenge:activate(14)
@@ -116,7 +163,7 @@ func _input(event: InputEvent):
 				if choosing and challenge:activate(20+code-KEY_1)
 			KEY_C:
 				if not choosing:activate(CAMPUS_ACTION)
-			KEY_ENTER,KEY_KP_ENTER,KEY_SPACE: activate(PRIMARY)
+			KEY_ENTER,KEY_KP_ENTER,KEY_SPACE: activate(PRIMARY if choosing else CAMPUS_ACTION if slot.is_empty() else 16)
 			KEY_ESCAPE:
 				if choosing: activate(SECONDARY)
 			KEY_LEFT,KEY_RIGHT,KEY_A,KEY_D:
@@ -142,7 +189,40 @@ func select_challenge(bosses:bool):
 
 func activate(index: int):
 	if index<0 or launching: return
-	if index>=20:
+	if overlay!="":
+		if index==(34 if overlay=="options" else 33):overlay=""
+		elif overlay=="reset":
+			if index==31:
+				launching=true
+				launch.call_deferred()
+			else:overlay=""
+		else:
+			if index==31:
+				fullscreen=not fullscreen
+				get_window().mode=Window.MODE_FULLSCREEN if fullscreen else Window.MODE_WINDOWED
+			elif index==32:tracking=not tracking
+			else:
+				opt=2
+				var step:=-10 if index==35 else 10
+				Sfx.volume=0 if index==33 and Sfx.volume==100 else clampi(Sfx.volume+step,0,100)
+				Sfx.emit_sound(self,"punch")
+			var cfg:=ConfigFile.new()
+			cfg.set_value("settings","sfx",Sfx.volume)
+			cfg.set_value("settings","tracking",tracking)
+			cfg.set_value("settings","fullscreen",fullscreen)
+			cfg.save(OPTIONS)
+	elif index==17:
+		opt=0
+		overlay="options"
+	elif index==16:
+		if slot.is_empty():return
+		training=false
+		continuing=true
+		challenge=false
+		campus=true
+		launching=true
+		launch.call_deferred()
+	elif index>=20:
 		difficulty=index-20
 	elif choosing and challenge and index in [14,15]:
 		select_challenge(index==15)
@@ -154,21 +234,26 @@ func activate(index: int):
 			return
 		choosing=false
 	elif not choosing:
+		training=index==DEBUG_ACTION
 		challenge=index==CHALLENGE_ACTION
 		campus=index==CAMPUS_ACTION
 		if challenge:select_challenge(false)
-		saved_members={} if challenge else Relations.read_save("user://campus-v1.json" if campus else save_path).get("people",{})
+		saved_members={} if training or challenge or campus else Relations.read_save(save_path).get("people",{})
 		choosing=true
+	elif campus and not slot.is_empty():
+		overlay="reset"
+		opt=1
 	else:
 		launching=true
 		launch.call_deferred()
 	focus_at(get_viewport().get_mouse_position())
 
 func launch():
-	var room = (load("res://rush_arena.gd").new() if rush else Arena.new()) if challenge else (CAMPUS_ROOM if campus else ROOM).instantiate()
+	var room = preload("res://debug_room.gd").new() if training else (load("res://rush_arena.gd").new() if rush else Arena.new()) if challenge else (CAMPUS_ROOM if campus else ROOM).instantiate()
 	if challenge:room.difficulty=difficulty
-	elif not campus:room.save_path=save_path
-	if not room.choose_player(ROSTER[selection].character_id):
+	elif campus:room.configure_story(story_path,slot if continuing else {},campus_social,not continuing and not slot.is_empty(),tracking)
+	elif not training:room.save_path=save_path
+	if not room.choose_player(StringName(slot.hero) if continuing else ROSTER[selection].character_id):
 		room.free()
 		launching=false
 		push_error("无法载入角色")
@@ -196,7 +281,7 @@ func block(rect: Rect2, fill: Color, edge: Color):
 	bar(x+4,y+4,w-8,h-8,fill)
 
 func play_button(rect: Rect2, title: String):
-	var active := hover==PRIMARY
+	var active := hover==(CAMPUS_ACTION if rect==CAMPUS else PRIMARY)
 	var y:=int(rect.position.y)-(1 if active else 0)
 	var x:=int(rect.position.x)
 	var w:=int(rect.size.x)
@@ -245,12 +330,32 @@ func title_screen():
 			bar(150+s*(14+i*2)-1,202+3*i,3,1,LIGHT)
 	center(150,215,"VS",NIGHT,18,true)
 	center(150,213,"VS",LIGHT,18)
-	play_button(START,"开始游戏")
-	block(CAMPUS,Color("286278") if hover==CAMPUS_ACTION else Color("22475c"),SUN if hover==CAMPUS_ACTION else BLUE)
-	center(150,328,"校园征服模式 [C]",LIGHT,15)
-	block(CHALLENGE,Color("994553"),SUN if hover==CHALLENGE_ACTION else ORANGE)
-	center(105,367,"挑战模式 [V]",LIGHT,14)
-	small_button(EXIT,"退出游戏")
+	play_button(CAMPUS,"校园征服")
+	bar(147,259,20,16,ORANGE)
+	center(157,272,"C",NIGHT,12)
+	block(RESUME,TEAL if not slot.is_empty() else NIGHT,SUN if hover==16 else BLUE if not slot.is_empty() else Color("69638f"))
+	center(232,271,"继续游戏 [R]",LIGHT if not slot.is_empty() else Color("ada4b9"),13)
+	center(232,286,Story.D.TITLES[slot.chapter].get_slice("  ",1) if not slot.is_empty() else "暂无存档",BLUE if not slot.is_empty() else Color("ada4b9"),12)
+	for item in [[START,"宿舍自由 [F]",PRIMARY,TEAL],[CHALLENGE,"1V5 挑战 [V]",CHALLENGE_ACTION,Color("994553")],[DEBUG_BUTTON,"Debug [F3]",DEBUG_ACTION,TEAL],[SETTINGS,"设置 [O]",17,Color("292748")],[EXIT,"退出游戏",SECONDARY,Color("292748")]]:
+		var rect:Rect2=item[0]
+		var active:bool=hover==item[2]
+		block(rect,item[3],SUN if active else BLUE if item[2]==PRIMARY else ORANGE if item[2]==CHALLENGE_ACTION else Color("69638f"))
+		center(int(rect.get_center().x),int(rect.get_center().y)+5,item[1],LIGHT,14)
+
+func option_button(i:int)->Rect2:
+	return Rect2(44,153+i*40,213,33)
+
+func draw_options():
+	bar(0,0,301,384,Color("17152bc9"))
+	block(Rect2(23,84,255,245 if overlay=="options" else 209),NIGHT,SUN)
+	var reset:=overlay=="reset"
+	center(150,114,"新游戏" if reset else "游戏设置",SUN,19)
+	center(150,138,"将覆盖当前校园进度及关系" if reset else "↑ ↓ 选择  回车切换  ← → 调音量",LIGHT,13)
+	var items:=["确认覆盖","取消","返回"] if reset else ["全屏显示   "+("开" if fullscreen else "关"),"主线追踪   "+("开" if tracking else "关"),"音效音量   %d%%"%Sfx.volume,"返回"]
+	for i in items.size():
+		var selected:bool=(hover-31 if hover>=31 else opt)==i
+		block(option_button(i),TEAL if selected else NIGHT,SUN if selected else TEAL)
+		center(150,175+i*40,items[i],LIGHT,14)
 
 func select_screen():
 	bar(0,0,301,384,Color("151530a9"))
@@ -264,8 +369,10 @@ func select_screen():
 		for x in [39,208]:
 			bar(x,24,54,2,SUN)
 			bar(x+8,29,38,1,ORANGE)
-		center(150,35,"校园征服" if campus else "选择角色",LIGHT,22,true)
-	for col in (0 if challenge else 2):
+		center(150,35,"Debug" if training else "校园征服" if campus else "选择角色",LIGHT,22,true)
+		if training:center(150,59,"空宿舍  ·  10000 血陪练  ·  不攻击",BLUE,13)
+		if campus:center(150,59,"新游戏  ·  选择你的队长",BLUE,14)
+	for col in (0 if training or challenge or campus else 2):
 		var x:=81+col*138
 		var c:=ORANGE if col==0 else BLUE
 		block(Rect2(x-33,43,67,24),NIGHT,c)
@@ -288,7 +395,10 @@ func select_screen():
 		draw_texture(data.portrait,Vector2(x+12,y+20))
 		center(x+91,y+29,data.display_name,SUN if selected else LIGHT,16)
 		bar(x+64,y+36,57,16,edge if selected else bg)
-		center(x+92,y+49,Records.label(records,data.character_id,difficulty) if challenge else data.seat_id+" "+Relations.TEAMS[team],NIGHT if selected else LIGHT,12)
+		var detail:String=Records.label(records,data.character_id,difficulty) if challenge else data.seat_id+" "+Relations.TEAMS[team]
+		if training:detail="可选择" if not selected else "已选择"
+		if campus:detail="座位 "+data.seat_id
+		center(x+92,y+49,detail,NIGHT if selected else LIGHT,12)
 		if selected:
 			bar(x+3,y+3,19,18,SUN)
 			for k in 4:bar(x+6+k,y+11+k,2,3,NIGHT)
@@ -302,10 +412,11 @@ func select_screen():
 		small_button(Rect2(191,324,89,27),"返回首页")
 		center(150,378,"单人两战 · 中场回 50 血、体力回满" if rush else "角色下方显示该难度最快用时",LIGHT,12)
 		return
-	play_button(CONFIRM,"进入宿舍")
+	play_button(CONFIRM,"开始练习" if training else "新游戏" if campus else "进入宿舍")
 	small_button(BACK,"返回首页")
 
 func _draw():
 	draw_texture(BACKGROUND,Vector2.ZERO)
 	if choosing:select_screen()
 	else:title_screen()
+	if overlay!="":draw_options()

@@ -16,7 +16,7 @@ const Party=preload("res://campus_party.gd")
 const Stats=preload("res://campus_vitals.gd")
 const Bar=preload("res://combat/status_bar.gd")
 const F=preload("res://combat/fighter.gd")
-enum Phase {IDLE, TALK, READY, PLAY, CELEBRATE, RESULT}
+enum Phase {IDLE, TALK, READY, PLAY, CELEBRATE, RESULT, DEFEAT}
 var searched:={}
 var loot_total:=0
 var last_gain:=0
@@ -49,6 +49,9 @@ var sideline:=preload("res://campus_sideline.gd").new()
 
 func _init(host):
 	room=host
+	read_wallet()
+
+func read_wallet():
 	var file:=ConfigFile.new()
 	if file.load(reward_path)==OK:
 		coins=file.get_value("campus","coins",0)
@@ -156,6 +159,9 @@ func input(event:InputEventKey,key:int):
 				room.player.set_physics_process(true)
 			elif key in [KEY_ENTER,KEY_KP_ENTER,KEY_SPACE] and requirement()=="":
 				start()
+		Phase.DEFEAT:
+			if timer<=0 and key in [KEY_ENTER,KEY_KP_ENTER]:
+				room.travel("301宿舍")
 		Phase.RESULT:
 			if key==KEY_E:search()
 			elif key in [KEY_ENTER,KEY_KP_ENTER]:
@@ -348,6 +354,10 @@ func contacts():
 		victim.take_hit(f,true)
 
 func tick(dt:float):
+	if phase==Phase.DEFEAT:
+		timer=maxf(0,timer-dt)
+		if timer<0.000001:timer=0
+		return
 	if phase==Phase.CELEBRATE:
 		timer=maxf(0,timer-dt)
 		if timer<0.000001:
@@ -426,20 +436,21 @@ func finish():
 	gain_time=0
 	running=false
 	if room.campaign:room.campaign.settle(left>0)
-	if left>0:
-		if not room.campaign:
+	if left>0 or room.campaign:
+		if left>0 and not room.campaign:
 			coins+=C.COINS
 			fame+=C.FAME
 			save_rewards()
-		phase=Phase.CELEBRATE
-		timer=C.CELEBRATION
+		phase=Phase.CELEBRATE if left>0 else Phase.DEFEAT
+		timer=C.CELEBRATION if left>0 else room.campaign.D.DEFEAT_SECONDS
 		for f in fighters:
 			f.tech.stop_buff(f)
 			f.fx.hide()
+			f.body.velocity=Vector2.ZERO
 			f.sprite.modulate=Color.WHITE
 			f.sprite.skew=0
 			f.sprite.offset=Vector2.ZERO
-			f.sprite.frame=21 if f.vitals.downed else 14
+			f.sprite.frame=21 if f.vitals.downed else (14 if left>0 else f.facing*24)
 	else:
 		explore()
 
@@ -538,6 +549,7 @@ func draw(h):
 				h.panel(96,30,109,20,h.TEAL,h.INK)
 				h.text_at(105,44,"已淘汰 · 观战中",h.PAPER)
 		Phase.CELEBRATE:draw_victory(h)
+		Phase.DEFEAT:room.campaign.ui.draw_defeat()
 		Phase.RESULT:draw_exploration(h)
 
 func draw_victory(h):
@@ -581,7 +593,7 @@ func draw_exploration(h):
 	if i>=0:
 		var diff:Vector2=club[i].body.position-room.player.position
 		if diff.length()<=C.LOOT_RADIUS:
-			prompt="E 搜刮"+("队长" if i==0 else "%02d号"%(i+1))+"   ·   "+prompt
+			prompt="E 搜刮"+("队长" if i==0 else club[i].bar.title)+"   ·   "+prompt
 		else:
 			var arrow:=("→" if diff.x>0 else "←") if absf(diff.x)>absf(diff.y) else ("↓" if diff.y>0 else "↑")
 			prompt=arrow+" 金币 %d   ·   "%int(diff.length())+prompt

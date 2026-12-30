@@ -24,6 +24,11 @@ func run():
 		if d.finished:break
 		await physics_frame
 	check(d.finished and d.received>0,"combat settled")
+	check(d.celebrating,"1V5 plays victory celebration")
+	for step in 305:
+		if not d.celebrating:break
+		await physics_frame
+	check(not d.celebrating,"celebration released controls")
 	d.choose(2)
 	await process_frame
 	await process_frame
