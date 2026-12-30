@@ -7,6 +7,16 @@ const PALETTE := [Color("b6b3c6"),Color("ffac66"),Color("6bdce4")]
 var stats: Vitals
 var title: String
 var leader := Line2D.new()
+var compact_when_idle := false
+
+func name_only() -> bool:
+	return compact_when_idle and not stats.in_combat
+
+func tag_size() -> Vector2:
+	if name_only():
+		var width:=font.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,12).x
+		return Vector2(ceilf(width/2)*2+6,14)
+	return Vector2(80,37) if stats.dance_left>0 else SIZE
 
 func bind(data: Vitals, actor_name: String):
 	stats = data
@@ -25,7 +35,7 @@ static func arrange(views: Array, offset:=Vector2.ZERO):
 		taken.append(Rect2(feet-Vector2(10,29),Vector2(20,30)))
 	for view in views:
 		var head: Vector2 = view.stats.feet().round()+offset-Vector2(0,30)
-		var size:=Vector2(80,37) if view.stats.dance_left>0 else SIZE
+		var size:Vector2=view.tag_size()
 		var home:=head-Vector2(size.x*0.5,size.y+(7 if view.stats.dance_left>0 else 2))
 		var rect:=Rect2(home,size)
 		var best := INF
@@ -65,6 +75,12 @@ func _draw():
 		return
 	var tint: Color = PALETTE[stats.display_team]
 	leader.default_color = tint.darkened(0.25)
+	if name_only():
+		var width:=int(tag_size().x)
+		bar(1,0,width-2,14,INK)
+		bar(0,1,width,12,INK)
+		text_at(3,11,title,tint,12)
+		return
 	if stats.dance_left>0:
 		panel(0,0,80,16,Color("283958"),Color("94e7f4"))
 		text_at(4,12,stats.style.skill.name,PAPER,10)

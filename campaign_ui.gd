@@ -18,6 +18,7 @@ var notice:=""
 var countdown:=0.0
 var confirm:=false
 var profiles:={}
+var leaders:={}
 var speaker_club:={}
 var boss_tex:Texture2D
 var h
@@ -40,7 +41,7 @@ func _process(dt):
 
 func open(name_:String):
 	page=name_
-	index=0
+	index=clampi(book.data.chapter-1,0,D.FACTIONS.size()-2) if page=="tasks" else 0
 	confirm=false
 	countdown=0
 	room.player.set_physics_process(false)
@@ -114,6 +115,12 @@ func handle(key:int)->bool:
 			if key==KEY_ESCAPE or index==lines.size():close()
 	elif page=="tasks":
 		match key:
+			KEY_TAB:
+				var selected:=index
+				open("guide")
+				index=book.data.chapter-1 if book.data.chapter==D.FACTIONS.size() and selected==D.FACTIONS.size()-2 else selected
+			KEY_UP,KEY_W:index=maxi(0,index-1)
+			KEY_DOWN,KEY_S:index=mini(D.FACTIONS.size()-2,index+1)
 			KEY_M,KEY_ESCAPE:close()
 			KEY_T:open("party")
 			KEY_R:
@@ -122,8 +129,22 @@ func handle(key:int)->bool:
 					page="leaving"
 					return_home.call_deferred()
 				else:notify("存档失败，请重试")
+	elif page=="guide":
+		match key:
+			KEY_A,KEY_LEFT,KEY_UP,KEY_W:index=posmod(index-1,D.FACTIONS.size())
+			KEY_D,KEY_RIGHT,KEY_DOWN,KEY_S:index=posmod(index+1,D.FACTIONS.size())
+			KEY_ESCAPE,KEY_M,KEY_TAB:
+				var selected:=index
+				open("tasks")
+				index=mini(selected,D.FACTIONS.size()-2)
+			KEY_T:
+				var id:String=D.FACTIONS[index].key
+				open("hire")
+				index=book.offers.find_custom(func(o):return o.club==id)
 	elif page in ["party","hire"]:
 		match key:
+			KEY_PAGEUP:index=maxi(0,index-5);confirm=false
+			KEY_PAGEDOWN:index=mini(roster().size()-1,index+5);confirm=false
 			KEY_ESCAPE,KEY_T:
 				if confirm:confirm=false
 				else:close()
@@ -210,7 +231,7 @@ func tasks():
 	h.text_at(19,86,book.goal(),h.PAPER,13)
 	h.text_at(19,106,"目的地  /  "+book.destination(),h.GOLD,13)
 	for i in 2:
-		var club=D.FACTIONS[i]
+		var club=D.FACTIONS[index+i]
 		var rec=book.data.records.get(club.key,{"wins":0,"losses":0,"best":0})
 		var y:=118+62*i
 		h.panel(16,y,269,58,h.INK,MINT if rec.wins else h.TEAL)
@@ -218,17 +239,59 @@ func tasks():
 		h.text_at(198,y+19,"%d 胜 %d 负"%[rec.wins,rec.losses],MINT)
 		var line:="首胜  +%d 金币  +%d 声望"%[club.coins,club.fame]
 		if rec.wins:line="招募开放   最快 %.1f 秒"%rec.best
-		elif i==1 and book.data.chapter<2:line="先胜足球队 · 需要 %d 声望"%club.need
+		elif index+i>=book.data.chapter and index+i>0:line="先胜%s · 需要 %d 声望"%[D.FACTIONS[index+i-1].team,club.need]
 		h.text_at(24,y+42,line,h.GOLD)
-	if book.data.chapter==3:
-		h.text_at(19,258,"后续篇章  /  敬请期待",MINT)
-		h.text_at(19,280," · ".join(D.NEXT),DIM)
-	else:
-		h.text_at(19,260,"战败后按回车返寝，感言结束全员回满。",DIM)
-		h.text_at(19,280,"再胜奖励 %d / %d 金币，之后仅记战绩。"%D.REPEATS,DIM)
+	h.text_at(19,260,"↑↓ 翻看战绩   已胜 %d / %d"%[maxi(0,book.data.chapter-1),D.FACTIONS.size()],MINT)
+	h.text_at(19,280,"Tab  势力图鉴    首领招式与招募名单",h.GOLD)
 	h.panel(18,296,265,33,h.TEAL,MINT)
 	middle(318,"R  保存并返回首页",h.PAPER,14)
 	middle(354,"T  阵容与招募     Esc  返回",h.GOLD)
+
+func guide():
+	var club:Dictionary=D.FACTIONS[index]
+	var tips:Array=D.Rivals.TIPS[club.key]
+	var won:bool=book.data.records.get(club.key,{}).get("wins",0)>0
+	var color:=Color(club.get("color","26799d" if index==0 else "435eac"))
+	var trim:=Color(club.get("trim","ffda86"))
+	var stats:Dictionary=club.boss_stats if club.has("move") else C.CAPTAIN if index==0 else C.VOLLEY_BOSS
+	if not leaders.has(club.key):
+		var kit=book.Outfit.new(club) if club.has("move") else room.game.WuKit.new() if index==0 else room.game.VolleyKit.new()
+		leaders[club.key]=kit.portrait()
+	h.bar(0,0,301,384,Color("15132daa"))
+	h.panel(7,7,287,370,NAVY,trim)
+	h.text_at(18,30,"301  /  势力图鉴",h.PAPER,15)
+	h.text_at(196,29,"◀  %02d / %02d  ▶"%[index+1,D.FACTIONS.size()],trim,12)
+	for j in D.FACTIONS.size():
+		h.bar(16+j*30,37,26,4,trim if j==index else MINT if book.data.records.get(D.FACTIONS[j].key,{}).get("wins",0) else h.INK)
+	h.panel(16,49,269,88,color.darkened(.6),color)
+	for j in 5:h.bar(266+j*3,52,2,81,color.darkened(.42))
+	h.draw_texture_rect(leaders[club.key],Rect2(24,57,72,72),false)
+	h.text_at(107,74,club.boss,h.PAPER,19)
+	h.text_at(202,73,"已战胜" if won else "可挑战" if book.data.chapter>index else "未解锁",MINT if won else trim,13)
+	h.text_at(107,99,club.team+" · "+("教学楼走廊" if club.key=="relay" else club.area),trim,13)
+	h.text_at(107,121,"生命 %d    体力 %d"%[stats.health,stats.stamina],h.PAPER,12)
+	h.bar(19,148,4,15,trim)
+	h.text_at(29,161,tips[0],trim,15)
+	if club.has("wind"):h.text_at(196,161,"蓄力 %.2f 秒"%club.wind,DIM)
+	h.text_at(19,183,tips[1],h.PAPER,13)
+	h.text_at(19,203,tips[2],MINT,13)
+	h.bar(17,214,267,1,h.TEAL)
+	h.text_at(19,234,"招募名单" if won else "首胜解锁招募",h.GOLD,13)
+	h.text_at(151,234,"首胜 %d 币  %d 声望"%[club.coins,club.fame],DIM)
+	var lineup=book.offers.filter(func(o):return o.club==club.key)
+	for j in lineup.size():
+		var item=lineup[j]
+		var x:int=150-lineup.size()*26+52*j
+		var hired:bool=item.id in book.data.hired
+		var tint:Color=MINT if hired else h.GOLD if item.grade else DIM
+		h.panel(x+7,245,38,38,h.INK,tint)
+		h.draw_texture_rect(profile(item).portrait,Rect2(x+9,247,34,34),false)
+		h.text_at(x+26-item.name.length()*6,298,item.name,h.PAPER)
+		var label:String="已招" if hired else D.Rivals.ROLES[j] if club.has("move") else "精英" if item.grade else "普通"
+		h.text_at(x+14,316,label,tint)
+	h.bar(17,326,267,1,h.TEAL)
+	middle(346,"← →  切换队伍      T  查看招募",trim)
+	middle(365,"Tab / Esc  返回主线",DIM,12)
 
 func team():
 	header()
@@ -237,7 +300,7 @@ func team():
 	for i in 2:
 		var active:=own==(i==0)
 		h.panel(17+137*i,49,130,27,h.TEAL if active else h.INK,h.GOLD if active else h.TEAL)
-		h.text_at(31+137*i,68,("出战  %d / %d"%[room.party.size()+1,C.PARTY_SIZE]) if i==0 else "球员招募",h.PAPER,14)
+		h.text_at(31+137*i,68,("出战  %d / %d"%[room.party.size()+1,C.PARTY_SIZE]) if i==0 else "成员招募",h.PAPER,14)
 	var top:=clampi(index-2,0,maxi(0,list.size()-5))
 	for i in range(top,mini(top+5,list.size())):
 		var item=list[i]
@@ -267,8 +330,14 @@ func team():
 		var skill:String=v.style.skill.get("name","无")
 		h.text_at(20,310,"专属技能  "+skill,h.GOLD,13)
 	else:
-		h.text_at(20,290,"%s  ·  %02d 号"%[selected.team,selected.number],h.PAPER,13)
-		h.text_at(20,310,"击败对应队伍后可永久招募",h.GOLD,13)
+		if selected.faction.has("move"):
+			var stats=D.Rivals.stats(selected.faction,selected.number)
+			var role:int=selected.number-2
+			h.text_at(20,290,"%s · %s  生命%d 体力%d"%[selected.team,D.Rivals.ROLES[role],stats.health,stats.stamina],h.PAPER,13)
+			h.text_at(20,310,D.Rivals.TRAITS[role]+"  ·  PgUp/Dn 翻页",h.GOLD,12)
+		else:
+			h.text_at(20,290,"%s  ·  %02d 号"%[selected.team,selected.number],h.PAPER,13)
+			h.text_at(20,310,"击败后可招募 · PgUp / PgDn 翻页",h.GOLD,13)
 	h.bar(17,318,267,1,h.TEAL)
 	middle(339,"再按 E 确认支付 %d 金币"%selected.price if confirm else "↑↓ 选择   E "+("出战 / 替补" if own else "招募"),h.PAPER)
 	middle(361,"Tab 切页    M 任务    Esc 返回",MINT,12)
@@ -277,6 +346,7 @@ func draw():
 	match page:
 		"story":dialogue()
 		"tasks":tasks()
+		"guide":guide()
 		"party","hire":team()
 	if countdown>0 or not book.saved or room.social.save_error:
 		h.panel(10,321,281,26,RED,h.GOLD)

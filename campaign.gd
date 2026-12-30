@@ -5,6 +5,7 @@ const C=preload("res://campus_rules.gd")
 const Profile=preload("res://npc/profile.gd")
 const Stats=preload("res://campus_vitals.gd")
 const Interface=preload("res://campaign_ui.gd")
+const Outfit=preload("res://rival_kit.gd")
 var room
 var path:String
 var data:Dictionary
@@ -22,7 +23,7 @@ static func load_slot(file:String)->Dictionary:
 		var cfg:=ConfigFile.new()
 		if not FileAccess.file_exists(candidate) or cfg.load(candidate)!=OK:continue
 		var state=cfg.get_value("301","story",null)
-		if state is Dictionary and state.get("version")==1 and state.get("hero") in ["waic","lazy","huoshan","pc","su","boss"] and state.get("chapter",-1) in [0,1,2,3]:
+		if state is Dictionary and state.get("version")==1 and state.get("hero") in ["waic","lazy","huoshan","pc","su","boss"] and state.get("chapter",-1) in range(D.TITLES.size()):
 			var valid:=true
 			for key in ["active","hired","seen","met","areas"]:
 				if not state.get(key) is Array:valid=false
@@ -88,13 +89,17 @@ func scene(id:String,after:="",actor=null)->bool:
 	if id in data.seen:return false
 	data.seen.append(id)
 	if data.get("pending","")==id:data.pending=""
-	var lines:Array=D.SCENES[id] if D.SCENES.has(id) else [[id,D.JOIN[id]]]
+	var lines:Array=D.SCENES.get(id,[])
+	if D.JOIN.has(id):lines=[[id,D.JOIN[id]]]
 	for club in D.FACTIONS:
 		if id==club.key or id==club.key+"_win":
+			if club.has("intro"):lines=club.intro if id==club.key else club.win
 			ui.speaker_club=club
 			ui.boss_tex=room.game.portrait
-			if not ui.boss_tex:
+			if not ui.boss_tex and club.has("color"):ui.boss_tex=Outfit.new(club).portrait()
+			elif not ui.boss_tex:
 				ui.boss_tex=room.game.VolleyKit.new().portrait() if club.key=="volley" else room.game.WuKit.new().portrait()
+			break
 	ui.start(lines,after,actor)
 	save()
 	return true
@@ -124,15 +129,15 @@ func arrived():
 	save()
 
 func faction()->Dictionary:
-	return D.FACTIONS[int(room.game.volley)]
+	return D.at_area(room.area)
 
 func allowed()->bool:
 	var club:=faction()
-	return club.area in data.areas and room.game.fame>=club.need and data.chapter>=1+int(room.game.volley)
+	return not club.is_empty() and club.area in data.areas and room.game.fame>=club.need and data.chapter>D.FACTIONS.find(club)
 
 func captain()->bool:
 	if not allowed():
-		ui.notify("先完成前一章，提升校园声望")
+		ui.notify("先胜%s · 需要%d声望"%[D.FACTIONS[D.FACTIONS.find(faction())-1].team,faction().need])
 		return true
 	return scene(faction().key,"captain")
 
@@ -151,7 +156,7 @@ func settle(won:bool):
 			g.prize=club.coins
 			g.renown=club.fame
 			data.pending=club.key+"_win"
-			if data.chapter==1+int(g.volley):data.chapter+=1
+			if data.chapter==1+D.FACTIONS.find(club):data.chapter+=1
 		elif record.wins<=1+D.REPEATS.size():
 			g.prize=D.REPEATS[record.wins-2]
 		g.drops=record.wins==1
@@ -169,7 +174,11 @@ func settle(won:bool):
 # at the dorm, without settling the match or paying out a second time.
 func start_debrief()->bool:
 	var id:String=data.get("debrief","")
-	if room.area!="301宿舍" or not D.DEBRIEFS.has(id):return false
+	if room.area!="301宿舍" or id=="":return false
+	var lines:Array=D.DEBRIEFS.get(id,[])
+	for club in D.Rivals.CLUBS:
+		if club.key==id:lines=club.loss
+	if lines.is_empty():return false
 	# Gather in the center aisle, above the dialogue panel, before sitting down.
 	var p=room.player
 	p.position=Vector2(150,185)
@@ -184,7 +193,7 @@ func start_debrief()->bool:
 		C.stride(actor,actor.facing,0,false)
 		i+=1
 	room.conversation.refresh()
-	ui.start(D.DEBRIEFS[id],"recover",null)
+	ui.start(lines,"recover",null)
 	room.conversation.queue_redraw()
 	return true
 
@@ -218,24 +227,28 @@ func goal()->String:
 		if data.met.size()<5:return D.GATHER%data.met.size()
 		if room.party.size()<C.PARTY_SIZE-1:return D.REGROUP
 		return D.DEPART
-	if data.chapter==3:return D.COMPLETE
+	if data.chapter>D.FACTIONS.size():return D.COMPLETE
 	if needs_rest():return D.REST
 	return D.FACTIONS[data.chapter-1].goal
 
 func destination()->String:
 	if data.chapter==0:return "301宿舍" if room.party.size()<5 else "校园广场"
-	if data.chapter==3:return "自由探索"
+	if data.chapter>D.FACTIONS.size():return "自由探索"
 	if needs_rest():return "301宿舍"
 	return D.FACTIONS[data.chapter-1].area
 
 func unlocked(item)->bool:
 	return data.records.get(item.club,{}).get("wins",0)>0
 
+func kit_for(item):
+	if item.faction.has("color"):return Outfit.new(item.faction)
+	return room.game.VolleyKit.new() if item.club=="volley" else room.game.Kit.new()
+
 func build_profile(item):
 	var p=Profile.new()
 	p.character_id=StringName(item.id)
 	p.display_name=item.name
-	var kit=room.game.VolleyKit.new() if item.club=="volley" else room.game.Kit.new()
+	var kit=kit_for(item)
 	p.combat_sheet=kit.make(item.number)
 	var icon:=AtlasTexture.new()
 	icon.atlas=p.combat_sheet
@@ -252,13 +265,17 @@ func create_guest(item):
 	var v=Stats.new(a.profile.character_id,null,100,a)
 	room.add_child(v)
 	var stats:Dictionary=C.VOLLEY_MEMBER if item.club=="volley" else C.MEMBER
+	if item.faction.has("color"):stats=D.Rivals.stats(item.faction,item.number)
 	v.style.merge(stats,true)
+	v.max_stamina=stats.stamina
+	v.stamina=v.max_stamina
 	v.max_health=stats.health
 	v.health=v.max_health
 	v.current_team=room.player.vitals.current_team
 	a.vitals=v
 	actors[item.id]=a
 	var bar=room.StatusBar.new()
+	bar.compact_when_idle=true
 	bar.bind(v,item.name)
 	room.bars[0].get_parent().add_child(bar)
 	room.bars.append(bar)
@@ -269,7 +286,7 @@ func hire(item)->bool:
 	room.game.coins-=item.price
 	data.hired.append(item.id)
 	create_guest(item)
-	if room.area==faction().area:fill_reserves()
+	if not room.game.club.is_empty():fill_reserves()
 	save()
 	return true
 
@@ -281,7 +298,7 @@ func fill_reserves():
 		var npc=g.club[item.number-1]
 		if npc.has("reserve"):continue
 		npc.reserve=item.number+10
-		var kit=g.VolleyKit.new() if g.volley else g.Kit.new()
+		var kit=kit_for(item)
 		npc.sprite.texture=kit.make(npc.reserve)
 		npc.bar.title="%02d号"%npc.reserve
 		npc.bar.queue_redraw()

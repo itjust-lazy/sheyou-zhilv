@@ -9,6 +9,10 @@ const Spike=preload("res://volley_spike.gd")
 const Pin=preload("res://wu_pin.gd")
 var pin=Pin.new()
 var volley:=false
+var venue:Dictionary={}
+const RivalMove=preload("res://rival_move.gd")
+const Outfit=preload("res://rival_kit.gd")
+const Rivals=preload("res://campus_rivals.gd")
 var rosters:={}
 var team_name:="足球队"
 var captain_name:=C.CAPTAIN_NAME
@@ -58,32 +62,40 @@ func read_wallet():
 		fame=file.get_value("campus","fame",0)
 
 func spawn(captain_only:=false):
-	portrait=VolleyKit.new().portrait() if volley else WuKit.new().portrait()
+	var custom:=not venue.is_empty()
+	portrait=Outfit.new(venue).portrait() if custom else VolleyKit.new().portrait() if volley else WuKit.new().portrait()
 	var size:=C.VOLLEY_HOMES.size() if volley else C.CLUB_SIZE
+	if custom:size=venue.line.size()
 	for i in (1 if captain_only else size):
 		var body:=Party.pawn(10)
 		room.add_child(body)
 		var sprite:=Sprite2D.new()
-		sprite.texture=VolleyKit.new().make(i+1) if volley else (WuKit.new().make(1) if i==0 else Kit.new().make(i+1))
+		sprite.texture=Outfit.new(venue).make(i+1) if custom else VolleyKit.new().make(i+1) if volley else (WuKit.new().make(1) if i==0 else Kit.new().make(i+1))
 		sprite.position.y=-12
 		sprite.hframes=24
 		sprite.vframes=4
 		body.add_child(sprite)
 		var id:=C.CAPTAIN_ID if i==0 else StringName("soccer_%d"%i)
 		if volley:id=C.VOLLEY_ID if i==0 else StringName("volleyball_%d"%i)
+		if custom:id=StringName("rival_%s_%02d"%[venue.key,i+1])
 		var data:=Stats.new(id,null,100,body)
 		room.add_child(data)
 		var cfg:Dictionary=C.CAPTAIN if i==0 else C.MEMBER
 		if volley:cfg=C.VOLLEY_BOSS if i==0 else C.VOLLEY_MEMBER
+		if custom:cfg=Rivals.stats(venue,i+1)
 		data.style.merge(cfg,true)
 		data.max_health=cfg.health
 		data.max_stamina=cfg.stamina
 		data.current_team=2
 		var bar:=Bar.new()
-		bar.bind(data,captain_name if i==0 else "%02d号"%(i+1))
+		bar.compact_when_idle=custom
+		var title:String=captain_name if i==0 else "%02d号"%(i+1)
+		if custom and i>0:title=Rivals.NAMES[venue.key][i-1]
+		bar.bind(data,title)
 		room.bars[0].get_parent().add_child(bar)
 		var home:Vector2=C.CAPTAIN_HOME if i==0 else Vector2(240+(i-1)%5*200,250+(i-1)/5*245)
 		if volley:home=C.VOLLEY_HOMES[i]
+		if custom:home=venue.home if i==0 else lineup(2,i)
 		club.append({"body":body,"sprite":sprite,"v":data,"bar":bar,"home":home})
 
 func visit(on_pitch:bool):
@@ -96,6 +108,10 @@ func visit(on_pitch:bool):
 	team_name="排球队" if volley else "足球队"
 	captain_name=C.VOLLEY_NAME if volley else C.CAPTAIN_NAME
 	pin=Spike.new(room.outdoor) if volley else Pin.new()
+	if not venue.is_empty():
+		team_name=venue.team
+		captain_name=venue.boss
+		pin=RivalMove.new(venue)
 	if rosters.has(room.area):
 		club=rosters[room.area].club
 		portrait=rosters[room.area].portrait
@@ -121,10 +137,12 @@ func wander(dt:float):
 		var npc=club[i]
 		var t:=clock*0.7+i*2.5
 		var offset:=Vector2(sin(t),cos(1.7*t))*(12 if i==0 else 54)
+		if not venue.is_empty():offset=offset.limit_length(6 if i==0 else 10)
 		var body:CharacterBody2D=npc.body
 		var step:Vector2=(room.ORIGIN+npc.home+offset-body.position).limit_length(22*dt*npc.v.style.speed)
 		if i==0 and near_captain():step=Vector2.ZERO
-		body.position+=step
+		if venue.is_empty():body.position+=step
+		else:body.move_and_collide(step)
 		var face:=(2 if step.x>0 else 3) if absf(step.x)>absf(step.y) else (1 if step.y<0 else 0)
 		npc.sprite.frame=face*24+(2+int(clock*7)%2 if step.length()>0.01 else 0)
 
@@ -168,6 +186,11 @@ func input(event:InputEventKey,key:int):
 				phase=Phase.IDLE
 				room.travel("校园广场")
 
+func lineup(side:int,index:int)->Vector2:
+	var point:Vector2=venue.line[index]
+	if side==2:point.x=room.outdoor.bounds.x-point.x
+	return point
+
 func enlist(body:CharacterBody2D,v,view:Sprite2D,sheet:Texture2D,side:int,index:int):
 	v.knockout_only=true
 	v.battle_side=side
@@ -175,12 +198,20 @@ func enlist(body:CharacterBody2D,v,view:Sprite2D,sheet:Texture2D,side:int,index:
 	view.hide()
 	body.collision_layer=2
 	body.collision_mask=3
-	if volley:
+	if not venue.is_empty():
+		body.position=room.ORIGIN+lineup(side,index)
+	elif volley:
 		body.position=room.ORIGIN+Vector2(74 if side==1 else 466,[178,262,346,496,580,664][index])
 	else:
 		body.position=room.ORIGIN+Vector2(230 if side==1 else 1050,440+(index-((C.PARTY_SIZE if side==1 else C.CLUB_SIZE)-1)*0.5)*54)
 	# Use the existing opponent windup cue without the dorm damage handicap.
-	var f:=F.new(body,room.duel.rules,side==2,v)
+	var rules=room.duel.rules
+	if not venue.is_empty() and side==2:
+		# Captains match player timings. Followers telegraph a little longer.
+		rules=rules.duplicate()
+		rules.rival_windup_bonus=0.0 if index==0 else Rivals.MEMBER_WINDUP
+		if index==0:v.rage=Rivals.OPENING_RAGE
+	var f:=F.new(body,rules,side==2,v)
 	f.power=1.0
 	f.sprite.texture=sheet
 	f.facing=2 if side==1 else 3
@@ -205,7 +236,7 @@ func start():
 		var npc=club[i]
 		enlist(npc.body,npc.v,npc.sprite,npc.sprite.texture,2,i)
 		if i==0:pin.boss=fighters.back()
-	sideline.setup(room.outdoor,fighters)
+	sideline.setup(room.outdoor,fighters,room.squad if not venue.is_empty() else null)
 
 func attackable(f:F,other:F)->bool:
 	return other.team!=f.team and other.vitals.can_act() and not other.vitals.invulnerable and other.state not in [F.State.DOWN,F.State.RISE]
@@ -222,7 +253,7 @@ func nearest(f:F)->F:
 	return target
 
 func rescuing(f:F)->bool:
-	return not volley and pin.stage==pin.Stage.HOLD and f.team==1 and f!=hero and f!=pin.target and attackable(f,pin.boss) and f.body.position.distance_to(pin.boss.body.position)<=C.RESCUE_RADIUS
+	return venue.is_empty() and not volley and pin.stage==pin.Stage.HOLD and f.team==1 and f!=hero and f!=pin.target and attackable(f,pin.boss) and f.body.position.distance_to(pin.boss.body.position)<=C.RESCUE_RADIUS
 
 # Pick one shared opponent before anyone moves. A small bias keeps the team
 # committed when two opponents trade places or get knocked back a few pixels.
@@ -280,6 +311,18 @@ func bot_move(f:F,enemy:F,dt:float):
 	var dir:=delta.normalized()
 	var drive:=Vector2.ZERO
 	if f.ready_to_move():
+		if not venue.is_empty() and f.team==1 and pin.stage==pin.Stage.WARN and pin.boss:
+			if venue.key=="kitchen" and f.body.position.distance_to(pin.origin)<=80:
+				enemy=pin.boss
+				delta=pin.origin-f.body.position
+				dir=delta.normalized()
+			elif venue.key!="kitchen" and pin.covers(f.body.position) and pin.enemy(f) and f.stamina>4 and pin.elapsed>=.16:
+				# Guard toward the caster, even if the marker is under our own feet.
+				f.face(pin.origin-f.body.position)
+				f.enter(F.State.GUARD)
+				f.move_body(Vector2.ZERO,0,dt)
+				return
+		if f.team==1 and not venue.is_empty() and f.state==F.State.GUARD:f.enter(F.State.FREE)
 		f.face(delta)
 		if f==pin.boss:
 			var guarding:=f.state==F.State.GUARD
@@ -293,7 +336,7 @@ func bot_move(f:F,enemy:F,dt:float):
 		if not rescue and f.tech.wants(f,enemy):
 			f.tech.begin(f)
 		else:
-			var kick:bool=not f.tech.dancing() and f.stamina>f.vitals.common.kick_cost*f.style.kick_cost and ((f==pin.boss and not volley) or delta.length()>22 or int(f.clock*3)%2==0)
+			var kick:bool=not f.tech.dancing() and f.stamina>f.vitals.common.kick_cost*f.style.kick_cost and ((f==pin.boss and not volley and venue.is_empty()) or delta.length()>22 or int(f.clock*3)%2==0)
 			if rescue:
 				kick=delta.length()>f.reach(f.rules.punch)-1 and f.stamina>f.vitals.common.kick_cost*f.style.kick_cost
 			var move=f.rules.kick if kick else f.rules.punch
@@ -323,7 +366,7 @@ func control(dt:float,enemy:F):
 		elif pending and hero.attack(hero.rules.punch if pending==KEY_J else hero.rules.kick):pending=0
 	buffer-=dt
 	if buffer<=0:pending=0
-	running=not room.outdoor.gym and hero.state==F.State.FREE and axis!=Vector2.ZERO and Input.is_key_pressed(KEY_SHIFT) and hero.stamina>0
+	running=(room.outdoor.field or venue.get("key")=="hoops") and hero.state==F.State.FREE and axis!=Vector2.ZERO and Input.is_key_pressed(KEY_SHIFT) and hero.stamina>0
 	if running:hero.face(axis)
 	hero.move_body(axis,room.player.SPEED*(C.RUN if running else 1.0),dt)
 	if running and hero.walking:
@@ -523,14 +566,16 @@ func draw(h):
 		Phase.IDLE:
 			if near_captain():
 				h.panel(66,315,169,27,h.TEAL,h.GOLD)
-				h.text_at(84,334,"按 E 与"+team_name+"长交谈",h.PAPER,14)
+				h.text_at(84,334,"按 E 与"+(captain_name if not venue.is_empty() else team_name+"长")+"交谈",h.PAPER,14)
 		Phase.TALK:
 			h.panel(13,105,275,173,h.INK,h.GOLD)
 			h.panel(25,117,54,54,h.TEAL,h.GOLD)
 			h.draw_texture(portrait,Vector2(28,120))
-			h.text_at(90,137,captain_name+"  /  "+team_name+"长",h.GOLD,16)
+			h.text_at(90,137,captain_name+"  /  "+team_name+("长" if venue.is_empty() else ""),h.GOLD,16)
 			h.text_at(90,161,"团队挑战   %d vs %d"%[C.PARTY_SIZE,club.size()],h.PAPER,14)
-			h.text_at(28,197,"暴力炸 · 蓄力时击中队长可打断" if volley else "霸王骑乘 · 击中队长可救下队友",h.PAPER,14)
+			var hint:String="暴力炸 · 蓄力时击中队长可打断" if volley else "霸王骑乘 · 击中队长可救下队友"
+			if not venue.is_empty():hint=venue.move+" · "+venue.hint
+			h.text_at(28,197,hint,h.PAPER,14)
 			h.text_at(28,218,"舍友休息至 50 血返场，场上无人即负",h.PAPER,12)
 			h.text_at(28,243,"回车 · 挑战"+team_name if requirement()=="" else requirement(),h.GOLD,15)
 			h.text_at(28,264,"E 返回",h.PAPER)

@@ -6,6 +6,7 @@ const MINT:=Color("79efbe")
 var recovering:={}
 var pads:Pads
 var roster:Array=[]
+var routes
 
 # Local coordinates on the running track or outside the volleyball sidelines.
 # These markers have no physics bodies and are removed when the bout ends.
@@ -19,12 +20,19 @@ class Pads extends Node2D:
 			draw_rect(Rect2(p-Vector2(5,7),Vector2(11,3)),Color("efffd9"))
 			draw_rect(Rect2(p-Vector2(1,11),Vector2(3,11)),Color("efffd9"))
 
-func setup(arena,fighters:Array):
+func setup(arena,fighters:Array,navigation=null):
 	clear()
+	routes=navigation
 	roster=fighters
 	pads=Pads.new()
 	arena.add_child(pads)
-	if arena.gym:
+	if routes:
+		for x in [30,int(arena.bounds.x)-30]:
+			for y in range(105,int(arena.bounds.y)-45,55):
+				add_pad(arena,Vector2(x,y))
+		for x in range(95,int(arena.bounds.x)-70,58):
+			add_pad(arena,Vector2(x,arena.bounds.y-54))
+	elif arena.gym:
 		for x in [57,483]:
 			for y in [158,257,356,493,592,691]:pads.points.append(Vector2(x,y))
 	else:
@@ -32,6 +40,13 @@ func setup(arena,fighters:Array):
 			for y in range(140,781,120):pads.points.append(Vector2(x,y))
 		for y in [99,802]:
 			for x in range(200,1081,146):pads.points.append(Vector2(x,y))
+
+func add_pad(arena,point:Vector2):
+	for fixture in arena.fixtures:
+		if fixture[1].grow(17).has_point(point):return
+	for exit in arena.gates.values():
+		if point.distance_to(exit)<42:return
+	pads.points.append(point)
 
 func select_pad(f:F)->Vector2:
 	var best:=INF
@@ -54,7 +69,7 @@ func select_pad(f:F)->Vector2:
 				break
 		if cost>=best:continue
 		# Sweep the feet, not just the center ray, past net posts and goals.
-		if f.body.test_move(f.body.global_transform,motion):continue
+		if not routes and f.body.test_move(f.body.global_transform,motion):continue
 		best=cost
 		result=goal
 	return result
@@ -79,11 +94,19 @@ func retreat(f:F,slot:Dictionary,dt:float):
 		if slot.goal==Vector2.ZERO:return
 	var delta:Vector2=slot.goal-f.body.position
 	if delta.length()>0.01:
+		if routes and f.body.test_move(f.body.global_transform,delta):
+			if not slot.has("path"):
+				slot.path=routes.grid.get_point_path(routes.cell(f.body.position),routes.cell(slot.goal))
+				slot.step=0
+			while slot.step<slot.path.size() and f.body.position.distance_to(routes.origin+slot.path[slot.step])<1:
+				slot.step+=1
+			if slot.step<slot.path.size():delta=routes.origin+slot.path[slot.step]-f.body.position
 		f.enter(F.State.FREE)
 		f.face(delta)
 		f.walking=true
 		if f.body.move_and_collide(delta.limit_length(C.RETREAT_SPEED*dt)):
 			slot.goal=Vector2.ZERO
+			slot.erase("path")
 		return
 	f.walking=false
 	f.facing=0
@@ -124,6 +147,7 @@ func clear():
 		f.body.velocity=Vector2.ZERO
 		f.walking=false
 	recovering.clear()
+	routes=null
 	roster=[]
 	if is_instance_valid(pads):pads.free()
 	pads=null

@@ -1,5 +1,11 @@
 extends "res://tools/test_npc.gd"
 
+func check_tags(room,exploring:bool):
+	for view in room.bars:
+		var compact:bool=exploring and view.stats!=room.player.vitals
+		check(view.name_only()==compact,"name only "+view.title)
+		check((view.tag_size().y<view.SIZE.y)==compact,"tag layout "+view.title)
+
 func run():
 	for profile in preload("res://menu.gd").ROSTER:
 		var r=load("res://campus.tscn").instantiate()
@@ -9,6 +15,8 @@ func run():
 		current_scene=r
 		await physics_frame
 		var p=r.player
+		check_tags(r,true)
+		if profile.character_id==&"lazy":await capture("compact-dorm")
 		for a in r.conversation.residents:
 			p.position=r.seat_exit(a.profile.character_id)
 			await hold(KEY_E)
@@ -16,7 +24,13 @@ func run():
 			await hold(KEY_7)
 		check(r.party.size()==5,"all members")
 		r.swap_map("校园广场")
+		check_tags(r,true)
+		if profile.character_id==&"lazy":
+			await hold(KEY_S,58)
+			await capture("compact-plaza")
 		r.swap_map("足球场")
+		check_tags(r,true)
+		for npc in r.game.club:check(not npc.bar.name_only(),"rival tags")
 		await physics_frame
 		p.position=r.ORIGIN+Vector2(640,620)
 		key(KEY_SHIFT,true)
@@ -34,6 +48,8 @@ func run():
 		await hold(KEY_ENTER)
 		for j in 181:await physics_frame
 		check(game.phase==game.Phase.PLAY,"play")
+		check_tags(r,false)
+		if profile.character_id==&"lazy":await capture("compact-combat")
 		if game.phase!=game.Phase.PLAY:
 			quit(1)
 			return
@@ -52,6 +68,7 @@ func run():
 		check(game.hero.special(),"cast "+profile.display_name)
 		for j in 115:await physics_frame
 		game.cleanup()
+		check_tags(r,true)
 		r.queue_free()
 		await process_frame
 	print("CAMPUS ROSTER: ",cases," checks, ",failures," failures")

@@ -116,8 +116,7 @@ func defeat():
 	check(p.vitals.health==0 and p.vitals.stamina==2 and not p.vitals.resting,"no early healing")
 	if side=="volley":await hold(KEY_ESCAPE)
 	else:
-		await hold(KEY_ENTER)
-		await hold(KEY_E)
+		for i in range(ui.index,ui.lines.size()):await hold(KEY_ENTER)
 	await frames(3)
 	check(p.seated.visible and p.vitals.resting and ui.page=="","seated after dialogue")
 	for actor in book.actors.values():
@@ -166,6 +165,7 @@ func run():
 	await hold(KEY_E)
 	check(ui.index==1,"advance")
 	await hold(KEY_ESCAPE)
+	await capture("story-dorm")
 	p.position=Vector2(150,330)
 	await hold(KEY_E)
 	check(not r.switching,"cannot skip gathering")
@@ -242,8 +242,9 @@ func run():
 	await launch(true)
 	check(g.fame==fame and g.coins==start+200 and book.data.chapter==3,"load")
 	check(ui.page=="" and r.party.has(book.actors.football_02) and book.actors.football_02.vitals.health==0,"restore active roster and vitals")
-	check(book.unlocked(book.offers.back()) and not book.hire(book.offers[0]),"unlock and no double charges")
-	check(book.hire(book.offers.back()) and g.coins==start+100,"elite")
+	var elite=book.offers.filter(func(item):return item.id=="volley_06")[0]
+	check(book.unlocked(elite) and not book.hire(book.offers[0]),"unlock and no double charges")
+	check(book.hire(elite) and g.coins==start+100,"elite")
 	var balance=g.coins
 	g.coins=49
 	check(not book.hire(book.offers[1]) and g.coins==49,"insufficient coins")

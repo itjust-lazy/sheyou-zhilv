@@ -52,6 +52,9 @@ func _init():
 
 func _ready():
 	super()
+	# Recruits also get compact labels when they join.
+	for view in bars:
+		view.compact_when_idle=view.stats!=player.vitals
 	squad.rebuild()
 	var layer := CanvasLayer.new()
 	layer.layer=5
@@ -136,11 +139,14 @@ func swap_map(dest: String):
 		outdoor.position=ORIGIN
 		outdoor.z_index=-1
 		add_child(outdoor)
-		player.position=ORIGIN+outdoor.arrival(area)
+		var source:="教学楼及教室" if area=="教室" and dest=="校园广场" else area
+		player.position=ORIGIN+outdoor.arrival(source)
 		follow()
 	bars[0].leader.visible=inside
 	area=dest
-	game.visit(area in ["足球场","室内排球场"])
+	var club:Dictionary=campaign.faction() if campaign else {}
+	game.venue=club if club.has("move") else {}
+	game.visit(area in ["足球场","室内排球场"] or not game.venue.is_empty())
 	if campaign and game.club.size()>0:campaign.fill_reserves()
 	squad.regroup()
 	if campaign:campaign.arrived()
@@ -174,7 +180,7 @@ func _process(dt):
 		var offset:=get_viewport().canvas_transform.origin
 		for view in bars+game.club.map(func(n):return n.bar):
 			var v=view.stats
-			var present:bool=v==player.vitals or party.has(v._occupant) or ((outdoor.field or outdoor.gym) and game.phase!=Match.Phase.RESULT and not vitals.has(v.character_id) and v.chair==null and not v._occupant is Sprite2D)
+			var present:bool=v==player.vitals or party.has(v._occupant) or (game.phase!=Match.Phase.RESULT and not vitals.has(v.character_id) and v.chair==null and not v._occupant is Sprite2D)
 			if outdoor.gym and game.phase==Match.Phase.PLAY and game.pin.hide_tag(v):present=false
 			view.visible=game.phase!=Match.Phase.DEFEAT and present and not v.downed and Rect2(-20,-10,341,450).has_point(v.feet()+offset)
 			view.leader.visible=view.visible
@@ -214,11 +220,17 @@ func draw_map_hud():
 		hud.panel(206,7,87,23,hud.TEAL,hud.GOLD)
 		hud.text_at(214,23,"教学楼走廊" if area=="教学楼及教室" else area,hud.PAPER,14)
 		var sign := "↑宿舍 ↓足球" if area=="校园广场" else "↓ 广场出口"
-		if campaign and area=="校园广场" and campaign.data.chapter>=2:sign="↑宿舍 ←排球"
+		if campaign and area=="校园广场" and campaign.data.chapter>=2:
+			var goal:String=campaign.destination()
+			if goal=="教室":goal="教学楼及教室"
+			if outdoor.DOORS.has(goal):
+				var diff:Vector2=ORIGIN+outdoor.DOORS[goal]-player.position
+				sign=("→" if diff.x>0 else "←") if absf(diff.x)>absf(diff.y) else ("↓" if diff.y>0 else "↑")
+				sign+=" "+("教学楼" if goal=="教学楼及教室" else goal)
 		if area=="教室":sign="↓ 教学走廊"
 		if area=="教学楼及教室":sign="←教室 办公→"
 		if area=="教师办公室":sign="↓ 走廊 / 广场"
-		if outdoor.field or outdoor.gym:
+		if not game.club.is_empty() and (game.venue.is_empty() or campaign.destination()==area):
 			var diff:Vector2=game.club[0].body.position-player.position
 			sign=("→" if diff.x>0 else "←") if absf(diff.x)>absf(diff.y) else ("↓" if diff.y>0 else "↑")
 			sign+=" 队长 %d"%int(diff.length())
